@@ -1,0 +1,80 @@
+# Fala 2.1 dla Windows x64
+
+Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korektorem, płynnymi przejściami i katalogiem Radio Browser. Interfejs po polsku i angielsku, z jasnym i ciemnym motywem.
+
+**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v2.1.0/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v2.1.0/Fala-2.1.0-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v2.1.0/SHA256.txt)
+
+![Fala – odtwarzacz i korektor](docs/screenshots/preview.png)
+
+[Radio Browser](docs/screenshots/Radio.png) · [Jasny motyw](docs/screenshots/light.png) · [Miniodtwarzacz](docs/screenshots/Mini.png) · [Dźwięk](docs/screenshots/Studio.png)
+
+## Uruchamianie i aktualizacja
+
+Wybierz jeden sposób uruchamiania. Wersja przenośna to `dist/Fala.exe`. Instalator `dist/Fala-2.1.0-x64.msi` umieszcza aplikację w katalogu użytkownika i dodaje skrót w menu Start. Obie wersje zawierają środowisko .NET i korzystają z tych samych ustawień. Wymagany jest Windows 10 lub 11 x64 z dostępnymi składnikami multimedialnymi i systemowym SQLite.
+
+Przed aktualizacją zamknij Falę także w zasobniku. Uruchom nowszy pakiet MSI, aby zastąpić poprzednią instalację MSI. Wersję przenośną aktualizuje się przez podmianę EXE. Program nie pobiera aktualizacji. Pliki nie mają podpisu cyfrowego. Sumy SHA-256 są w `dist/SHA256.txt`.
+
+W ustawieniach ⚙ wybierz **Zarejestruj Falę w Windows**, a w systemowym oknie aplikacji domyślnych wybierz rozszerzenia. Rejestracja dotyczy bieżącego użytkownika. Przed przeniesieniem programu, przejściem z wersji przenośnej na MSI lub odinstalowaniem wybierz inny domyślny odtwarzacz i użyj **Wyrejestruj Falę**. Po przeniesieniu zarejestruj ponownie.
+
+## Odtwarzanie
+
+Przeciągnij pliki, folder lub listę do okna. Pierwszy dostępny utwór odtwarzany jest po odczytaniu jego tagów. Następne pliki dodawane są partiami. Kolejne otwarcie muzyki z Eksploratora przekazuje ją do działającego okna i uruchamia pierwszy dodany utwór. Dwuklik w kolejce odtwarza utwór. Kosz usuwa zaznaczoną pozycję z kolejki, krzyżyk czyści kolejkę po potwierdzeniu.
+
+- Obsługiwane pliki to MP3, WAV, FLAC, M4A, AAC, WMA, AIF i AIFF. Zależą od dostępnych dekoderów Windows. Silnik wyprowadza sygnał stereo 44,1 kHz.
+- Import list M3U, M3U8 i PLS obejmuje ścieżki lokalne, także względne. Limit wynosi 16 MiB. Zapis M3U i M3U8 używa pełnych ścieżek i UTF-8. Błędy odczytu trafiają do lokalnego dziennika.
+- Po zamknięciu wraca ostatnia kolejka z pozycją utworu. Domyślnie muzyka czeka na Play. W ⚙ można włączyć automatyczne wznowienie lub wyłączyć przywracanie. Otwarcie nowego pliku z Eksploratora przy starcie rozpoczyna nową sesję.
+- Strzałka w dół na górnym pasku otwiera miniaturę. Pinezka przełącza tryb zawsze na wierzchu. W ⚙ włącz minimalizację do zasobnika i używaj prawego przycisku na ikonie Fali.
+- Wyłącznik czasowy w ⚙ zatrzymuje muzykę po 15, 30, 45 lub 60 minutach. Można włączyć wyciszanie w ostatniej minucie.
+- PL/EN przełącza język. Słońce lub księżyc przełącza motyw.
+
+## Biblioteka, edycja i radio
+
+**Biblioteka** przechowuje zaimportowane pliki oraz indeks folderów dodanych w jej oknie. Skanowanie folderów działa co trzy minuty podczas pracy aplikacji. Przerwanie skanowania zachowuje wcześniejsze wpisy. Wyszukuj według tytułu, wykonawcy, albumu lub gatunku. Dwuklik odtwarza utwór, gwiazdka oznacza ulubione. Filtr albumów pokazuje okładki, a strzałki zmieniają strony. Kliknięcie karty dodaje album do kolejki i uruchamia pierwszy utwór. Wyniki wyszukiwania oraz automatyczne zestawienia ulubionych, ostatnich i najczęściej odtwarzanych można zapisać jako listy. Licznik godzin dotyczy przefiltrowanych wyników.
+
+**Ołówek** w kolejce otwiera edytor tagów. Wybierz utwór i zmień tytuł, wykonawcę, album, gatunek, rok lub okładkę PNG/JPEG. Wielu wykonawców i gatunki oddziel średnikiem. Zapis zmienia plik źródłowy. Domyślnie pozostaje kopia .bak obok oryginału. Możliwość zapisu zależy od formatu i uprawnień.
+
+**Radio → Radio Browser** pobiera stacje z [Radio Browser](https://www.radio-browser.info/). Domyślnie pokazuje popularne stacje z Polski. Wybierz inny kraj lub Wszystkie kraje, wpisz nazwę i ewentualnie tag, np. jazz. Kliknij Szukaj lub naciśnij Enter. Strzałki zmieniają strony po maksymalnie 50 stacji. Fala pokazuje strumienie MP3 bez HLS oznaczone jako działające w bazie. Dostępność może się zmieniać.
+
+Dwuklik albo Słuchaj uruchamia stację. Zapisz dodaje ją do Moich stacji. Ulubione dodaje gwiazdkę i zapisuje stację lokalnie. Ponowne kliknięcie usuwa gwiazdkę. Adresy zapisanych stacji działają niezależnie od dostępności katalogu. Filtry wyszukiwania trafiają do API Radio Browser, odtwarzanie łączy się bezpośrednio z nadawcą.
+
+**Radio → Moje stacje** przyjmuje bezpośredni adres strumienia MP3 przez HTTP lub HTTPS. Wpisz nazwę i adres, wybierz Zapisz lub Słuchaj. Gwiazdka oznacza ulubioną stację. Tytuł nagrania wymaga metadanych ICY od nadawcy. Adresy stacji są zapisywane lokalnie, unikaj prywatnych adresów z tokenami. Odtwarzanie korzysta z połączenia z wybraną stacją. Listy HLS i strony HTML nie są obsługiwane.
+
+## Dźwięk
+
+Dziesięć pasm 31 Hz–16 kHz, regulacja ±12 dB. Dwuklik zeruje pasmo. Reset zeruje wszystkie. W panelu **Dźwięk** wybierz dodatkowy profil lub wpisz nazwę i zapisz bieżące pasma. Dostępne są przedwzmacniacz, balans, kompensacja podbicia i limiter. Odtwarzanie ciągłe wstępnie otwiera następny plik w kolejności listy. Crossfade ustaw w zakresie 0–15 sekund. Przy krótkich nagraniach przejście ogranicza się do połowy krótszego nagrania. Tryb losowy zmienia utwory bez nakładania. Wizualizator oferuje widmo FFT i oscyloskop. F11 przełącza pełny ekran, Esc zamyka wizualizator.
+
+| Klawisze w głównym oknie | Działanie |
+| --- | --- |
+| Spacja, Esc | Odtwarzanie lub pauza, zatrzymanie |
+| ← / → | Cofnij lub przewiń o 5 s |
+| Ctrl + ← / → | Poprzedni lub następny utwór |
+| ↑ / ↓, M | Głośność, wyciszenie |
+| Enter, Del | Odtwórz zaznaczony, usuń z kolejki |
+| Ctrl + O, Ctrl + Shift + O | Otwórz pliki, folder |
+| Ctrl + L, Ctrl + S | Wczytaj, zapisz listę |
+| Ctrl + B | Biblioteka |
+
+Klawisze multimedialne Play/Pause, Stop, Next i Previous działają także w tle, jeżeli są dostępne. W ⚙ sprawdzisz ich stan i ponowisz rejestrację.
+
+## Dane i budowanie
+
+Katalog `%LOCALAPPDATA%\Fala` zawiera ustawienia i ścieżki sesji w settings.json, bazę library.db oraz opcjonalny dziennik errors.log. Dane pozostają po odinstalowaniu. Przed powrotem do 1.0 zrób kopię tego katalogu, bo starszy program nie zna nowych ustawień.
+
+W PowerShell z .NET 10 SDK uruchom w katalogu projektu
+
+```powershell
+dotnet build Fala -c Release
+dotnet run --project Tests -c Release
+dotnet format Fala --verify-no-changes
+.\Publish.ps1
+```
+
+Skrypt pobiera lokalne narzędzie WiX 5.0.2, jeśli go brakuje. Kolejne wersje MSI wymagają podniesienia wersji w Fala.csproj i zachowania UpgradeCode. Testy korzystają z osobnego katalogu tymczasowego, urządzenia audio przy zerowej głośności i serwera HTTP na pętli zwrotnej. Podglądy okien powstają w katalogu projektu.
+
+Silnik audio znajduje się w AudioEngine.cs, sterowanie w Playback.cs i PlayOrder.cs, odczyt metadanych i list w Music.cs. Catalog.cs odpowiada za bazę SQLite. Funkcje pulpitu, radia i edycji mają osobne moduły Shell, WindowsIntegration, Radio i Tags.
+
+
+## Zależności
+
+Teksty licencji zawiera katalog [ThirdParty](ThirdParty/). Kod biblioteki [TagLibSharp 2.3.0](https://github.com/mono/taglib-sharp) jest dostępny na licencji LGPL 2.1. Aby zbudować program ze zmienioną biblioteką, zastąp odwołanie do pakietu TagLibSharp w Fala/Fala.csproj i ponownie uruchom Publish.ps1.
+

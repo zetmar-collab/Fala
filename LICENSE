@@ -1,0 +1,10 @@
+Fala — prawa do kodu własnego zastrzeżone.
+Nie określono licencji na publiczną redystrybucję projektu.
+
+Biblioteki innych autorów zachowują własne licencje.
+NAudio 2.2.1 (MIT) https://github.com/naudio/NAudio
+TagLibSharp 2.3.0 (LGPL) https://github.com/mono/taglib-sharp
+.NET i WPF https://github.com/dotnet/runtime
+Microsoft.Data.Sqlite.Core https://github.com/dotnet/efcore
+SQLitePCLRaw https://github.com/ericsink/SQLitePCL.raw
+NLayer https://github.com/naudio/NLayer

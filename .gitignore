@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+.vs/
+dist/
+*.user
+playing.png
+Backup/
+.tools/
+*.wixpdb
+
+/*.png
+*.log
+*.bak
+*.db
+*.db-*
+settings.json
+.env
