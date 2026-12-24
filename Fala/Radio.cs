@@ -59,35 +59,110 @@ public sealed class RadioStream(Stream source, int metaInterval, Action<string> 
 public partial class MainWindow
 {
     CancellationTokenSource? radioCancel;
-    string? station, nowOnAir;
+    Station? selectedRadio;
+    string? station => selectedRadio?.Name;
+    string? nowOnAir;
     static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(20) };
     static bool ValidRadio(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.UserInfo == "";
+
+    // A live source cannot be paused like a file. Keep the station and media keys,
+    // but discard the HTTP connection, decoder and queued samples together.
+    void SuspendRadio(bool stopped = false)
+    {
+        if (selectedRadio is not Station saved) return;
+        Release();
+        selectedRadio = saved;
+        nowOnAir = stopped ? L("Zatrzymano", "Stopped") : L("Pauza", "Paused");
+        Total.Text = "LIVE";
+        UpdateInfo();
+    }
+
+    void StopFromKeyboard()
+    {
+        if (selectedRadio != null) SuspendRadio(true);
+        else Stop();
+    }
+
     async void Tune(Station s)
     {
         if (!ValidRadio(s.Url)) { Error("HTTP / HTTPS • MP3"); return; }
-        Stop(); var token = radioCancel = new CancellationTokenSource(); var ct = token.Token;
-        station = s.Name; nowOnAir = L("Łączenie…", "Connecting…"); UpdateInfo();
+        if (selectedRadio == null) Stop();
+        else Release();
+        using var session = new CancellationTokenSource();
+        radioCancel = session;
+        selectedRadio = s;
+        nowOnAir = L("Łączenie…", "Connecting…");
+        if (!IsTest) unbind ??= Integration.Bind(new WindowInteropHelper(this).Handle, Media);
+        UpdateInfo();
+        int retries = 0;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, s.Url); request.Headers.TryAddWithoutValidation("Icy-MetaData", "1"); request.Headers.UserAgent.ParseAdd("Fala/2.1.0");
+            while (session == radioCancel)
+            {
+                var since = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    await ReceiveRadio(s, session.Token);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or InvalidDataException)
+                {
+                    if (session != radioCancel) return;
+                }
+                // A late completion from a previous connection must never stop its successor.
+                if (session != radioCancel) return;
+                if (output != null && since.Elapsed >= TimeSpan.FromSeconds(30)) retries = 0;
+                var device = output;
+                output = null;
+                mixer = null;
+                device?.Dispose();
+                if (retries >= 3)
+                {
+                    SuspendRadio();
+                    nowOnAir = L("Utracono połączenie. Naciśnij Play, aby ponowić.", "Disconnected. Press Play to retry.");
+                    UpdateInfo();
+                    return;
+                }
+                nowOnAir = L("Ponowne łączenie…", "Reconnecting…") + $" {retries + 1}/3";
+                UpdateInfo();
+                await Task.Delay(TimeSpan.FromSeconds(1 << retries++), session.Token);
+            }
+        }
+        catch (Exception e)
+        {
+            if (session != radioCancel) return;
+            SuspendRadio();
+            Error(L("Nie udało się odtworzyć radia. ", "Radio playback failed. ") + e.Message);
+        }
+    }
+
+    async Task ReceiveRadio(Station s, CancellationToken session)
+    {
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(session);
+        var ct = attempt.Token;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, s.Url);
+            request.Headers.TryAddWithoutValidation("Icy-MetaData", "1");
+            request.Headers.UserAgent.ParseAdd("Fala/2.1.1");
             using var reply = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            reply.EnsureSuccessStatusCode(); int interval = 0;
+            reply.EnsureSuccessStatusCode();
+            int interval = 0;
             if (reply.Headers.TryGetValues("icy-metaint", out var values)) int.TryParse(values.FirstOrDefault(), out interval);
             using var streamIn = await reply.Content.ReadAsStreamAsync(ct);
             using var registration = ct.Register(streamIn.Dispose);
-            using var icy = new RadioStream(streamIn, interval, text => Dispatcher.InvokeAsync(() => { if (token == radioCancel) { nowOnAir = text; UpdateInfo(); } }));
+            using var icy = new RadioStream(streamIn, interval, text => Dispatcher.InvokeAsync(() =>
+            {
+                if (!ct.IsCancellationRequested) { nowOnAir = text; UpdateInfo(); }
+            }));
             await Task.Run(() => icy.Decode(queue => Dispatcher.Invoke(() =>
             {
                 if (ct.IsCancellationRequested) return;
                 mixer = new Mixer(queue.ToSampleProvider()); ApplyEq(); UpdateVolume();
-                var device = output = new WaveOutEvent(); device.Init(mixer); device.Play();
-                if (!IsTest) unbind ??= Integration.Bind(new WindowInteropHelper(this).Handle, Media);
+                var device = output = new WaveOutEvent();
+                device.Init(mixer); device.Play();
                 nowOnAir = "Radio • MP3"; Total.Text = "LIVE"; UpdateInfo();
             }), ct), ct);
-            if (token == radioCancel) Stop();
         }
-        catch (Exception e) { if (token == radioCancel) { Stop(); Error(L("Nie udało się odtworzyć radia. ", "Radio playback failed. ") + e.Message); } }
-        finally { token.Dispose(); }
+        finally { attempt.Cancel(); }
     }
 }
-

@@ -36,7 +36,7 @@ public partial class MainWindow
     }
     void Release()
     {
-        var cancel = radioCancel; radioCancel = null; cancel?.Cancel(); station = null; CountTime(); counted = false; var old = output; output = null;
+        var cancel = radioCancel; radioCancel = null; cancel?.Cancel(); selectedRadio = null; CountTime(); counted = false; var old = output; output = null;
         var audio = stream; stream = null; scheduled = null; plan++; old?.Dispose(); audio?.Dispose(); reader = null; mixer = null;
     }
     void Stop()
@@ -86,7 +86,12 @@ public partial class MainWindow
     }
     void Toggle()
     {
-        if (output == null && radioCancel != null) { Stop(); return; }
+        if (selectedRadio is Station saved)
+        {
+            if (radioCancel == null) Tune(saved);
+            else SuspendRadio();
+            return;
+        }
         if (output == null) { if (tracks.Count == 0) Open(); else Start(Queue.SelectedItem as Track ?? tracks[0]); }
         else { if (Playing) output.Pause(); else output.Play(); UpdateInfo(); }
     }

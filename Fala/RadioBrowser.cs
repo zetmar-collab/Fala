@@ -40,7 +40,7 @@ public static class RadioBrowser
         Timeout = TimeSpan.FromSeconds(12),
         MaxResponseContentBufferSize = 2_000_000
     };
-    static RadioBrowser() { client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/2.1.0"); }
+    static RadioBrowser() { client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/2.1.1"); }
     sealed record Row(Guid stationuuid, string? name, string? url, string? url_resolved, string? codec, int hls,
         int lastcheckok, string? countrycode, string? tags, int bitrate);
     static string Clean(string? value, int n) => new string((value ?? "").Where(c => !char.IsControl(c)).Take(n).ToArray()).Trim();

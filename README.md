@@ -1,8 +1,8 @@
-# Fala 2.1 dla Windows x64
+# Fala 2.1.1 dla Windows x64
 
 Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korektorem, płynnymi przejściami i katalogiem Radio Browser. Interfejs po polsku i angielsku, z jasnym i ciemnym motywem.
 
-**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v2.1.0/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v2.1.0/Fala-2.1.0-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v2.1.0/SHA256.txt)
+**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v2.1.1/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v2.1.1/Fala-2.1.1-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v2.1.1/SHA256.txt)
 
 ![Fala – odtwarzacz i korektor](docs/screenshots/preview.png)
 
@@ -10,7 +10,7 @@ Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korekt
 
 ## Uruchamianie i aktualizacja
 
-Wybierz jeden sposób uruchamiania. Wersja przenośna to `dist/Fala.exe`. Instalator `dist/Fala-2.1.0-x64.msi` umieszcza aplikację w katalogu użytkownika i dodaje skrót w menu Start. Obie wersje zawierają środowisko .NET i korzystają z tych samych ustawień. Wymagany jest Windows 10 lub 11 x64 z dostępnymi składnikami multimedialnymi i systemowym SQLite.
+Wybierz jeden sposób uruchamiania. Wersja przenośna to `dist/Fala.exe`. Instalator `dist/Fala-2.1.1-x64.msi` umieszcza aplikację w katalogu użytkownika i dodaje skrót w menu Start. Obie wersje zawierają środowisko .NET i korzystają z tych samych ustawień. Wymagany jest Windows 10 lub 11 x64 z dostępnymi składnikami multimedialnymi i systemowym SQLite.
 
 Przed aktualizacją zamknij Falę także w zasobniku. Uruchom nowszy pakiet MSI, aby zastąpić poprzednią instalację MSI. Wersję przenośną aktualizuje się przez podmianę EXE. Program nie pobiera aktualizacji. Pliki nie mają podpisu cyfrowego. Sumy SHA-256 są w `dist/SHA256.txt`.
 
@@ -32,6 +32,8 @@ Przeciągnij pliki, folder lub listę do okna. Pierwszy dostępny utwór odtwarz
 **Biblioteka** przechowuje zaimportowane pliki oraz indeks folderów dodanych w jej oknie. Skanowanie folderów działa co trzy minuty podczas pracy aplikacji. Przerwanie skanowania zachowuje wcześniejsze wpisy. Wyszukuj według tytułu, wykonawcy, albumu lub gatunku. Dwuklik odtwarza utwór, gwiazdka oznacza ulubione. Filtr albumów pokazuje okładki, a strzałki zmieniają strony. Kliknięcie karty dodaje album do kolejki i uruchamia pierwszy utwór. Wyniki wyszukiwania oraz automatyczne zestawienia ulubionych, ostatnich i najczęściej odtwarzanych można zapisać jako listy. Licznik godzin dotyczy przefiltrowanych wyników.
 
 **Ołówek** w kolejce otwiera edytor tagów. Wybierz utwór i zmień tytuł, wykonawcę, album, gatunek, rok lub okładkę PNG/JPEG. Wielu wykonawców i gatunki oddziel średnikiem. Zapis zmienia plik źródłowy. Domyślnie pozostaje kopia .bak obok oryginału. Możliwość zapisu zależy od formatu i uprawnień.
+
+**Sterowanie radiem** — Spacja i klawisz Play/Pause wstrzymują radio. Po pauzie lub multimedialnym Stop klawisz Play łączy się z tą samą stacją na żywo. Esc w głównym oknie kończy sesję radiową. Po przerwaniu strumienia Fala podejmuje do trzech prób ponownego połączenia.
 
 **Radio → Radio Browser** pobiera stacje z [Radio Browser](https://www.radio-browser.info/). Domyślnie pokazuje popularne stacje z Polski. Wybierz inny kraj lub Wszystkie kraje, wpisz nazwę i ewentualnie tag, np. jazz. Kliknij Szukaj lub naciśnij Enter. Strzałki zmieniają strony po maksymalnie 50 stacji. Fala pokazuje strumienie MP3 bez HLS oznaczone jako działające w bazie. Dostępność może się zmieniać.
 
@@ -77,4 +79,3 @@ Silnik audio znajduje się w AudioEngine.cs, sterowanie w Playback.cs i PlayOrde
 ## Zależności
 
 Teksty licencji zawiera katalog [ThirdParty](ThirdParty/). Kod biblioteki [TagLibSharp 2.3.0](https://github.com/mono/taglib-sharp) jest dostępny na licencji LGPL 2.1. Aby zbudować program ze zmienioną biblioteką, zastąp odwołanie do pakietu TagLibSharp w Fala/Fala.csproj i ponownie uruchom Publish.ps1.
-

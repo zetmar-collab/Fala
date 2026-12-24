@@ -244,17 +244,17 @@ public partial class MainWindow : Window
     }
     void Media(int key)
     {
-        switch (key) { case 176: Step(1); break; case 177: Step(-1); break; case 178: Stop(); break; case 179: if (tracks.Count > 0 || station != null) Toggle(); break; }
+        switch (key) { case 176: Step(1); break; case 177: Step(-1); break; case 178: StopFromKeyboard(); break; case 179: if (tracks.Count > 0 || station != null) Toggle(); break; }
     }
     void Keys(object sender, KeyEventArgs e)
     {
         e.Handled = true;
         switch (e.Key)
         {
-            case Key.Space: case Key.MediaPlayPause: Toggle(); break;
+            case Key.Space: case Key.MediaPlayPause: if (!e.IsRepeat) Toggle(); break;
             case Key.MediaNextTrack: case Key.Right when Keyboard.Modifiers.HasFlag(ModifierKeys.Control): Step(1); break;
             case Key.MediaPreviousTrack: case Key.Left when Keyboard.Modifiers.HasFlag(ModifierKeys.Control): Step(-1); break;
-            case Key.MediaStop: case Key.Escape: Stop(); break;
+            case Key.MediaStop: StopFromKeyboard(); break; case Key.Escape: Stop(); break;
             case Key.Left: Seek.Value -= 5; break;
             case Key.Right: Seek.Value += 5; break;
             case Key.Up: Volume.Value += 5; break;
@@ -284,24 +284,8 @@ public partial class MainWindow : Window
         apps.Click += (_, _) => { try { Defaults(); } catch (Exception ex) { Error(ex.Message); } };
         var help = new MenuItem { Header = L("Skróty klawiaturowe", "Keyboard shortcuts") };
         help.Click += (_, _) => Error(L("Esc   Stop\nCtrl + B   Biblioteka\nSpacja   Odtwarzanie / pauza\n← →   Przewijanie o 5 s\nCtrl + ← →   Poprzedni / następny\n↑ ↓   Głośność\nM   Wyciszenie\nEnter   Odtwórz zaznaczony\nDel   Usuń z kolejki\nCtrl + O   Pliki\nCtrl + Shift + O   Folder\nCtrl + L   Lista\nCtrl + S   Zapisz listę", "Esc   Stop\nCtrl + B   Library\nSpace   Play / pause\n← →   Seek 5 s\nCtrl + ← →   Previous / next\n↑ ↓   Volume\nM   Mute\nEnter   Play selection\nDel   Remove from queue\nCtrl + O   Files\nCtrl + Shift + O   Folder\nCtrl + L   Playlist\nCtrl + S   Save playlist"));
-        var hot = new MenuItem { Header = output == null ? L("Klawisze multimedialne • bezczynne", "Media keys • idle") : Integration.Missing.Length == 0 ? L("Klawisze multimedialne • aktywne", "Media keys • active") : L("Ponów • zajęte ", "Retry • busy ") + string.Join(", ", Integration.Missing.Select(x => ((Key)KeyInterop.KeyFromVirtualKey(x)).ToString())) };
-        hot.Click += (_, _) => { if (output != null) { unbind?.Invoke(); unbind = Integration.Bind(new WindowInteropHelper(this).Handle, Media); Settings(); } };
+        var hot = new MenuItem { Header = unbind == null ? L("Klawisze multimedialne • bezczynne", "Media keys • idle") : Integration.Missing.Length == 0 ? L("Klawisze multimedialne • aktywne", "Media keys • active") : L("Ponów • zajęte ", "Retry • busy ") + string.Join(", ", Integration.Missing.Select(x => ((Key)KeyInterop.KeyFromVirtualKey(x)).ToString())) };
+        hot.Click += (_, _) => { if (unbind != null) { unbind.Invoke(); unbind = Integration.Bind(new WindowInteropHelper(this).Handle, Media); Settings(); } };
         menu.Items.Add(hot); menu.Items.Add(reg); menu.Items.Add(apps); menu.Items.Add(help); menu.IsOpen = true;
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

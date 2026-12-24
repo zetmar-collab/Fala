@@ -32,7 +32,7 @@ class Program
         {
             var results = RadioBrowser.Search(new("", "PL", "", 0), default).GetAwaiter().GetResult();
             using var client = new System.Net.Http.HttpClient();
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/2.1.0");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/2.1.1");
             client.DefaultRequestHeaders.TryAddWithoutValidation("Icy-MetaData", "1");
             bool played = false;
             foreach (var st in results.Stations.Take(5))
@@ -201,18 +201,72 @@ class Program
                 Check(((ListBox)restored.FindName("Queue")).SelectedIndex == 1 && Math.Abs(((Slider)restored.FindName("Seek")).Value - 1.5) < .2, "resume session position");
                 using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
                 listener.Start();
+                using var lifetime = new CancellationTokenSource();
+                int connections = 0;
                 var serve = Task.Run(async () =>
                 {
-                    using var client = await listener.AcceptTcpClientAsync();
-                    var net = client.GetStream();
-                    var req = new StreamReader(net); while (!string.IsNullOrEmpty(await req.ReadLineAsync())) { }
-                    await net.WriteAsync(System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nConnection: close\r\n\r\n"));
-                    await net.WriteAsync(File.ReadAllBytes(p));
+                    var bytes = File.ReadAllBytes(p);
+                    while (!lifetime.IsCancellationRequested)
+                    {
+                        try
+                        {
+                            using var client = await listener.AcceptTcpClientAsync(lifetime.Token);
+                            using var net = client.GetStream();
+                            using var req = new StreamReader(net);
+                            while (!string.IsNullOrEmpty(await req.ReadLineAsync(lifetime.Token))) { }
+                            Interlocked.Increment(ref connections);
+                            await net.WriteAsync(System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nConnection: close\r\n\r\n"));
+                            // Each response expires after five seconds of decoded audio.
+                            await net.WriteAsync(bytes);
+                        }
+                        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { break; }
+                        catch (IOException) { }
+                    }
                 });
-                typeof(MainWindow).GetMethod("Tune", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(restored, new object[] { new Station("Local", "http://" + listener.LocalEndpoint + "/test.mp3", false) });
-                await serve.WaitAsync(TimeSpan.FromSeconds(4)); await Task.Delay(750);
-                Check(((TextBlock)restored.FindName("Total")).Text == "LIVE", "HTTP radio");
-                restored.Close();
+                const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                void KeyPress(int key) => typeof(MainWindow).GetMethod("Media", flags).Invoke(restored, new object[] { key });
+                bool Live() => ((TextBlock)restored.FindName("Total")).Text == "LIVE" &&
+                    (bool)typeof(MainWindow).GetProperty("Playing", flags).GetValue(restored);
+                async Task<bool> WaitLive(int expected)
+                {
+                    for (int i = 0; i < 80; i++)
+                    {
+                        if (Volatile.Read(ref connections) >= expected && Live()) return true;
+                        await Task.Delay(50);
+                    }
+                    return false;
+                }
+                try
+                {
+                    typeof(MainWindow).GetMethod("Tune", flags).Invoke(restored, new object[] { new Station("Local", "http://" + listener.LocalEndpoint + "/test.mp3", false) });
+                    Check(await WaitLive(1), "HTTP radio");
+                    KeyPress(179);
+                    await Task.Delay(5500);
+                    Check(!Live() && connections == 1, "radio stays paused");
+                    KeyPress(179);
+                    await Task.Delay(6500);
+                    Console.WriteLine($"After resume: playing={Live()}, connections={connections}");
+                    Check(await WaitLive(3), "live restart and recovery after EOF");
+                    KeyPress(178);
+                    var before = connections;
+                    await Task.Delay(1200);
+                    Check(!Live() && connections == before, "media stop cancels radio");
+                    KeyPress(179);
+                    Check(await WaitLive(before + 1), "media play after stop");
+                    KeyPress(179);
+                    KeyPress(179);
+                    KeyPress(179);
+                    await Task.Delay(1500);
+                    Check(!Live(), "cancel while reconnecting");
+                    KeyPress(179);
+                    Check(await WaitLive(before + 2), "repeated Play/Pause");
+                }
+                finally
+                {
+                    restored.Close();
+                    lifetime.Cancel();
+                    await serve;
+                }
             }
             catch (Exception e) { Console.Error.WriteLine(e); Environment.ExitCode = 1; }
             finally { frame.Continue = false; }
@@ -221,25 +275,3 @@ class Program
         if (win.IsVisible) win.Close(); app.Shutdown(); Check(Preferences.Load().Paths.Length == 2, "session");
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

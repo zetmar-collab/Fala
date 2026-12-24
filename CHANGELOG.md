@@ -1,3 +1,7 @@
+# 2.1.1
+
+- Po pauzie lub klawiszu Stop radio zachowuje stację. Play otwiera bieżącą transmisję. W razie zerwania połączenia Fala ponawia odbiór do trzech razy.
+
 # 2.1.0 — 2026-12-15
 
 - Katalog Radio Browser z filtrowaniem nazwy, kraju i tagu. Odtwarzanie, zapis stacji, ulubione i ręczne adresy MP3.
@@ -14,4 +18,3 @@
 # 1.0.0 — 2026-12-14
 
 Pierwsza wersja odtwarzacza dla Windows x64.
-
