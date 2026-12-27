@@ -21,6 +21,20 @@ internal static class Signature
     }
     [DllImport("wintrust.dll", ExactSpelling = true)]
     static extern int WinVerifyTrust(nint window, ref Guid action, ref Trust data);
+    internal static string? Publisher(string path)
+    {
+        try
+        {
+#pragma warning disable SYSLIB0057 // X509CertificateLoader cannot read the signer of a program file.
+            using var signer = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(path);
+#pragma warning restore SYSLIB0057
+            return signer.Subject;
+        }
+        catch (CryptographicException) { return null; }
+    }
+    // A signed Fala accepts only an update from the same publisher, not any valid signature.
+    internal static bool Trusted(string path, string? program) => Valid(path) &&
+        (program == null || !Valid(program) || Publisher(program) == Publisher(path));
     internal static bool Valid(string path)
     {
         var action = new Guid("00AAC56B-CD44-11D0-8CC2-00C04FC295EE");
@@ -52,7 +66,7 @@ public partial class MainWindow
         try
         {
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 2_000_000 };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/3.1.0");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(Network.Agent);
             using var doc = JsonDocument.Parse(await client.GetStringAsync("https://api.github.com/repos/zetmar-collab/Fala/releases/latest"));
             var release = doc.RootElement;
             var version = Version.Parse(release.GetProperty("tag_name").GetString()!.TrimStart('v'));
@@ -88,9 +102,11 @@ public partial class MainWindow
                 if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("SHA-256");
             }
-            var valid = await Task.Run(() => Signature.Valid(temp));
+            var valid = await Task.Run(() => Signature.Trusted(temp, Environment.ProcessPath));
             if (closed)
                 return;
+            if (!valid && Environment.ProcessPath is string own && Signature.Valid(own))
+                throw new InvalidDataException(L("Aktualizacja nie ma podpisu wydawcy tej kopii Fali.", "The update is not signed by the publisher of this copy of Fala."));
             if (!valid && MessageBox.Show(this, L("Brak zaufanego podpisu. SHA-256 zgadza się z GitHubem. Zachować plik?", "No trusted signature. SHA-256 matches GitHub. Keep file?"), "Fala", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
             File.Move(temp, dialog.FileName, true);

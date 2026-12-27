@@ -21,18 +21,34 @@ public partial class App : Application
             {
                 var files = e.Args.Select(p => Path.GetFullPath(p)).ToArray();
                 using var c = new NamedPipeClientStream(".", id, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-                c.Connect(4000);
+                c.Connect(10000);
                 JsonSerializer.Serialize(c, files);
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Fala"); }
             Shutdown();
             return;
         }
+        AppDomain.CurrentDomain.UnhandledException += (_, x) => { if (x.ExceptionObject is Exception error) Preferences.Log(error); };
+        TaskScheduler.UnobservedTaskException += (_, x) => { Preferences.Log(x.Exception); x.SetObserved(); };
+        DispatcherUnhandledException += Rescue;
         var w = new MainWindow();
         MainWindow = w;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         w.Show();
         _ = Listen(w, stop.Token);
+    }
+    readonly Queue<DateTime> errors = [];
+    // Save first, then keep running. Give up when errors repeat, because the window is no longer usable.
+    void Rescue(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        Preferences.Log(e.Exception);
+        (MainWindow as MainWindow)?.AutoSave();
+        errors.Enqueue(DateTime.UtcNow);
+        while (errors.Peek() < DateTime.UtcNow.AddSeconds(-10))
+            errors.Dequeue();
+        e.Handled = errors.Count < 5;
+        if (errors.Count == 1)
+            MessageBox.Show(e.Exception.Message, "Fala", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
     async Task Listen(MainWindow w, CancellationToken cancel)
     {
@@ -49,7 +65,7 @@ public partial class App : Application
                 {
                     w.RestoreWindow();
                     if (paths.Length > 0)
-                        _ = w.Import(paths, true);
+                        w.OpenFiles(paths);
                 }
             }
             catch (OperationCanceledException) { }

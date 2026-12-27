@@ -21,7 +21,8 @@ public partial class MainWindow
     void SetupShell()
     {
         shuffle = prefs.Shuffle;
-        repeat = prefs.Repeat;
+        repeatOne = prefs.RepeatOne;
+        repeat = prefs.Repeat && !repeatOne;
         if (IsTest)
             return;
         tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application, Text = "Fala", Visible = true };
@@ -57,17 +58,54 @@ public partial class MainWindow
         tray?.Dispose();
         CaptureSession();
     }
+    DateTime nextSave = DateTime.UtcNow.AddSeconds(30);
+    void Changed()
+    {
+        var soon = DateTime.UtcNow.AddSeconds(2);
+        if (soon < nextSave)
+            nextSave = soon;
+    }
+    // Keeps settings safe when the program or the computer stops without closing the window.
+    internal void AutoSave()
+    {
+        nextSave = DateTime.UtcNow.AddSeconds(30);
+        if (closed || restoredData)
+            return;
+        try
+        {
+            CaptureSession();
+            RememberBook();
+            prefs.SaveIfChanged();
+        }
+        catch (Exception e) { Preferences.Log(e); }
+    }
     void CaptureSession()
     {
         prefs.EqualizerEnabled = !bypass;
         prefs.Shuffle = shuffle;
         prefs.Repeat = repeat;
+        prefs.RepeatOne = repeatOne;
+        // Until the saved queue is loaded, keep what was stored.
+        if (resuming)
+            return;
+        prefs.Books = BookMode;
         prefs.Paths = tracks.Select(t => t.Location).ToArray();
         prefs.Index = current == null ? -1 : tracks.IndexOf(current);
-        prefs.Position = reader?.CurrentTime.TotalSeconds ?? 0;
+        prefs.Position = reader?.CurrentTime.TotalSeconds ?? (current == null ? 0 : pendingSeek);
         prefs.WasPlaying = Playing;
     }
+    bool resuming;
     async Task ResumeSession()
+    {
+        resuming = true;
+        try
+        {
+            await RestoreQueue();
+        }
+        finally { resuming = false; }
+        await ReadQueue();
+    }
+    async Task RestoreQueue()
     {
         if (!prefs.Restore || prefs.Paths is not { Length: > 0 } paths)
             return;
@@ -86,7 +124,10 @@ public partial class MainWindow
             await LoadSong(restored[index], prefs.AutoResume && prefs.WasPlaying, prefs.Position);
         }
         UpdateInfo();
-        foreach (var batch in restored.Chunk(60))
+    }
+    async Task ReadQueue()
+    {
+        foreach (var batch in tracks.ToArray().Chunk(60))
         {
             if (closed)
                 return;
@@ -155,6 +196,7 @@ public partial class MainWindow
     void TickShell()
     {
         UpdateMini();
+        PushMedia();
         if (sleepAt is not DateTime end)
             return;
         var left = (end - DateTime.Now).TotalSeconds;
@@ -174,7 +216,7 @@ public partial class MainWindow
     MenuItem Option(ItemsControl parent, string label, Action action, bool? check = null)
     {
         var item = new MenuItem { Header = label, IsCheckable = check.HasValue, IsChecked = check ?? false };
-        item.Click += (_, e) => { e.Handled = true; try { action(); } catch (Exception ex) { Error(ex.Message); } };
+        item.Click += (_, e) => { e.Handled = true; try { action(); Changed(); } catch (Exception ex) { Error(ex.Message); } };
         parent.Items.Add(item);
         return item;
     }

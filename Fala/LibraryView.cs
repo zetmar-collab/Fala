@@ -8,37 +8,35 @@ namespace Fala;
 public partial class MainWindow
 {
     bool scanning;
+    readonly FolderWatch watch = new();
+    readonly CancellationTokenSource scanStop = new();
     DateTime nextScan;
-    DateTime? listening;
-    bool counted;
+    readonly Listening listening = new();
     void CountTime()
     {
-        if (current == null || listening == null)
+        double sec = listening.Take();
+        if (current == null || sec <= 0)
             return;
-        double sec = (DateTime.UtcNow - listening.Value).TotalSeconds;
-        listening = null;
         var path = current.Location;
-        _ = Catalog.QueueWrite(() => Catalog.Update(path, seconds: Math.Max(0, sec)));
+        _ = Catalog.QueueWrite(() => Catalog.Update(path, seconds: sec));
     }
     void TickLibrary()
     {
-        if (Playing && current != null && listening == null)
+        bool playing = Playing && current != null && reader != null;
+        listening.Tick(playing, DateTime.UtcNow);
+        if (playing && listening.Reached(reader!.TotalTime.TotalSeconds))
         {
-            listening = DateTime.UtcNow;
-            if (!counted)
-            {
-                counted = true;
-                var song = current;
-                _ = Catalog.QueueWrite(() => { Catalog.Store([song]); Catalog.Update(song.Location, played: true); });
-            }
+            var song = current!;
+            _ = Catalog.QueueWrite(() => { Catalog.Store([song]); Catalog.Update(song.Location, played: true); });
         }
-        else if (!Playing)
+        if (!playing)
             CountTime();
-        if (!IsTest && DateTime.UtcNow > nextScan)
-        {
-            nextScan = DateTime.UtcNow.AddMinutes(3);
+        if (IsTest)
+            return;
+        if (watch.Take())
+            nextScan = DateTime.UtcNow.AddSeconds(5);
+        if (DateTime.UtcNow > nextScan)
             _ = Scan();
-        }
     }
     async Task Scan()
     {
@@ -48,7 +46,14 @@ public partial class MainWindow
         var folders = prefs.Folders.ToArray();
         try
         {
-            await Catalog.QueueWrite(() => Catalog.Scan(folders));
+            if (!IsTest)
+                watch.Set(folders);
+            // Changes are watched; the full scan is only a safety net.
+            nextScan = DateTime.UtcNow.AddMinutes(watch.Complete ? 30 : 5);
+            List<(string Old, string New)> moved = [];
+            await Catalog.QueueWrite(() => moved = Catalog.Scan(folders, scanStop.Token));
+            foreach (var (old, path) in moved)
+                prefs.MovePath(old, path);
         }
         catch (Exception ex) { Preferences.Log(ex); }
         finally { scanning = false; }
@@ -77,15 +82,16 @@ public partial class MainWindow
         query.Width = 165;
         query.ToolTip = L("Tytuł, wykonawca, album, gatunek", "Title, artist, album, genre");
         bar.Children.Add(query);
-        var filter = new ComboBox { ItemsSource = new[] { L("Utwory", "Songs"), L("Ulubione", "Favorites"), L("Ostatnio grane", "Recently played"), L("Najczęściej grane", "Top songs"), L("Wykonawcy", "Artists"), L("Albumy", "Albums"), L("Gatunki", "Genres"), L("Brakujące", "Missing") }, SelectedIndex = 0, Width = 155, Padding = new(8), Margin = new(3) };
+        var filter = new ComboBox { ItemsSource = new[] { L("Utwory", "Songs"), L("Ulubione", "Favorites"), L("Ostatnio grane", "Recently played"), L("Najczęściej grane", "Top songs"), L("Wykonawcy", "Artists"), L("Albumy", "Albums"), L("Gatunki", "Genres"), L("Brakujące", "Missing"), L("Możliwe duplikaty", "Possible duplicates") }, SelectedIndex = 0, Width = 155, Padding = new(8), Margin = new(3) };
         bar.Children.Add(filter);
         var bottom = Row(root, Dock.Bottom);
         var folders = Row(root, Dock.Bottom);
         var dirs = new ComboBox { Width = 415, Padding = new(6), ItemsSource = prefs.Folders, SelectedIndex = 0 };
         folders.Children.Add(dirs);
         Btn(folders, "", L("Przestań skanować", "Stop scanning"), L("Zachowaj utwory w bibliotece", "Keep songs in library"), () => { if (dirs.SelectedItem is string d) { prefs.Folders.Remove(d); dirs.Items.Refresh(); } });
+        var tools = Row(root, Dock.Bottom);
         var info = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 0, 0) };
-        var list = new ListBox { Background = Background, Foreground = Foreground, BorderThickness = new(0) };
+        var list = new ListBox { Background = Background, Foreground = Foreground, BorderThickness = new(0), SelectionMode = SelectionMode.Extended };
 
         var cards = new WrapPanel();
         var scroll = new ScrollViewer { Content = cards, Visibility = Visibility.Collapsed };
@@ -95,10 +101,13 @@ public partial class MainWindow
         root.Children.Add(views);
         List<Entry> all = [], result = [];
         int page = 0, version = 0;
+        bool updating = false;
+        string pages = "";
+        void Describe() => info.Text = $"{result.Count}  •  {result.Sum(x => x.Seconds) / 3600:F2} h" + pages + (updating ? "  •  " + L("Aktualizowanie…", "Updating…") : "");
         void Render()
         {
             int rev = ++version;
-            var rows = all.Where(x => x.ToString().Contains(query.Text, StringComparison.CurrentCultureIgnoreCase));
+            var rows = all.Where(x => x.Matches(query.Text));
             result = (filter.SelectedIndex switch
             {
                 1 => rows.Where(x => x.Star).OrderBy(x => x.Title),
@@ -108,19 +117,22 @@ public partial class MainWindow
                 5 => rows.OrderBy(x => x.Album).ThenBy(x => x.AlbumArtist).ThenBy(x => x.Disc).ThenBy(x => x.Number),
                 7 => rows.Where(x => x.Missing).OrderBy(x => x.Path),
                 6 => rows.OrderBy(x => x.Genre),
+                8 => Catalog.Duplicates(rows),
                 _ => rows.OrderBy(x => x.Title)
             }).ToList();
             list.ItemsSource = result;
             bool albums = filter.SelectedIndex == 5;
             list.Visibility = albums ? Visibility.Collapsed : Visibility.Visible;
             scroll.Visibility = albums ? Visibility.Visible : Visibility.Collapsed;
-            info.Text = $"{result.Count}  •  {result.Sum(x => x.Seconds) / 3600:F2} h";
+            pages = "";
+            Describe();
             cards.Children.Clear();
             if (!albums)
                 return;
             var groups = result.GroupBy(x => (x.Album, Artist: x.AlbumArtist)).ToArray();
             page = Math.Clamp(page, 0, Math.Max(0, (groups.Length - 1) / 12));
-            info.Text += $"   {page + 1}/{Math.Max(1, (groups.Length + 11) / 12)}";
+            pages = $"   {page + 1}/{Math.Max(1, (groups.Length + 11) / 12)}";
+            Describe();
             foreach (var group in groups.Skip(page * 12).Take(12))
             {
                 var image = new Image { Height = 115 };
@@ -147,17 +159,33 @@ public partial class MainWindow
             if (version == rev)
                 image.Source = photo;
         }
+        // Saved entries appear at once; the scan only updates them.
+        async Task Load()
+        {
+            var rows = await Task.Run(Catalog.All);
+            if (!rows.SequenceEqual(all))
+            {
+                var keep = (list.SelectedItem as Entry)?.Path;
+                all = rows;
+                Render();
+                if (keep != null)
+                    list.SelectedItem = result.Find(x => x.Path == keep);
+            }
+            Describe();
+        }
         async Task Refresh()
         {
             try
             {
-                info.Text = L("Skanowanie…", "Scanning…");
+                updating = true;
+                await Load();
                 await Scan();
                 while (scanning)
                     await Task.Delay(150);
+                await Catalog.Flush();
                 thumbs.Clear();
-                all = await Task.Run(Catalog.All);
-                Render();
+                updating = false;
+                await Load();
             }
             catch (Exception ex) { Error(ex.Message); }
         }
@@ -172,7 +200,18 @@ public partial class MainWindow
         list.MouseDoubleClick += (_, _) => PlaySelected();
         int search = 0;
         query.TextChanged += async (_, _) => { var n = ++search; await Task.Delay(220); if (n != search || !w.IsVisible) return; page = 0; Render(); };
-        Btn(folders, "", L("Wskaż plik", "Relink file"), "⚠", async () => { if (list.SelectedItem is not Entry { Missing: true } x) return; var pick = new OpenFileDialog { Filter = "Audio|" + string.Join(";", Library.Audio.Select(a => "*" + a)) }; if (pick.ShowDialog(w) != true) return; try { var path = pick.FileName; await Task.Run(() => { Catalog.Relink(x.Path, path); Catalog.Store([new Track(path).Read()]); }); await Refresh(); } catch (Exception e) { Error(e.Message); } });
+        Btn(folders, "", L("Wskaż plik", "Relink file"), "⚠", async () => { if (list.SelectedItem is not Entry { Missing: true } x) return; var pick = new OpenFileDialog { Filter = "Audio|" + string.Join(";", Library.Audio.Select(a => "*" + a)) }; if (pick.ShowDialog(w) != true) return; try { var path = pick.FileName; await Task.Run(() => { Catalog.Relink(x.Path, path); Catalog.Store([new Track(path).Read()]); }); prefs.MovePath(x.Path, path); await Refresh(); } catch (Exception e) { Error(e.Message); } });
+        Btn(tools, "\uE74D", L("Usuń z biblioteki", "Remove from library"), L("Pliki zostają na dysku", "Files stay on the disk"), async () =>
+        {
+            var chosen = list.IsVisible ? list.SelectedItems.Cast<Entry>().Select(x => x.Path).ToArray() : [];
+            if (chosen.Length == 0 || MessageBox.Show(w, L("Usunąć z biblioteki zaznaczone wpisy: ", "Remove selected library entries: ") + chosen.Length +
+                L("? Pliki zostaną na dysku, ale znikną serduszka i liczniki odtworzeń.", "? The files stay on the disk, but favorites and play counts are lost."), "Fala", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+            await Catalog.QueueWrite(() => Catalog.Hide(chosen));
+            await Load();
+        });
+        Btn(tools, "", L("Przywróć usunięte", "Restore removed"), L("Dodaj ponownie usunięte pliki z folderów", "Add removed files from the folders again"), async () => { await Catalog.QueueWrite(Catalog.Unhide); await Refresh(); });
+        Btn(tools, "\uE838", L("Pokaż w Eksploratorze", "Show in Explorer"), "Explorer", () => { if (list.IsVisible && list.SelectedItem is Entry x && System.IO.File.Exists(x.Path)) System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{x.Path}\"").Dispose(); });
         filter.SelectionChanged += (_, _) => { page = 0; Render(); };
         Btn(bar, "\uE8B7", L("Dodaj folder", "Add folder"), "+", async () => { var pick = new OpenFolderDialog(); if (pick.ShowDialog(w) == true) { if (!prefs.Folders.Contains(pick.FolderName)) prefs.Folders.Add(pick.FolderName); dirs.Items.Refresh(); dirs.SelectedItem = pick.FolderName; await Refresh(); } }, true);
         Btn(bar, "\uE72C", "", L("Odśwież", "Refresh"), async () => await Refresh());

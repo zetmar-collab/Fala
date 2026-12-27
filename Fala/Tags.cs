@@ -86,6 +86,8 @@ public partial class MainWindow
                 genre = Field(L("Gatunek", "Genre"), tag.JoinedGenres ?? "");
                 year = Field(L("Rok", "Year"), tag.Year.ToString());
             }
+            bool busy = false;
+            w.Closing += (_, e) => e.Cancel = busy;
             string? cover = null;
             var bar = Row(root);
             var label = new TextBlock { MaxWidth = 235, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -93,7 +95,7 @@ public partial class MainWindow
             bar.Children.Add(label);
             var copy = new CheckBox { IsChecked = true, Content = L("Zachowaj kopię oryginału (.bak)", "Keep original backup (.bak)"), Foreground = Foreground };
             Row(root).Children.Add(copy);
-            Btn(Row(root), "\uE74E", L("Zapisz w pliku", "Save to file"), "TagLib", () =>
+            Btn(Row(root), "\uE74E", L("Zapisz w pliku", "Save to file"), "TagLib", async () =>
             {
                 if (!uint.TryParse(year.Text == "" ? "0" : year.Text, out var y) || y > 9999)
                 {
@@ -114,18 +116,27 @@ public partial class MainWindow
                 }
                 try
                 {
-                    new Tags(title.Text, artist.Text, album.Text, genre.Text, y, cover).Write(p, copy.IsChecked == true, timestamp, length);
-                    foreach (var t in tracks.Where(x => x.Location == p))
+                    // The whole file is copied first, which takes a while for long recordings.
+                    root.IsEnabled = false;
+                    busy = true;
+                    var tags = new Tags(title.Text, artist.Text, album.Text, genre.Text, y, cover);
+                    bool backup = copy.IsChecked == true;
+                    var same = tracks.Where(x => x.Location == p).ToArray();
+                    await Task.Run(() =>
                     {
-                        t.Read();
+                        tags.Write(p, backup, timestamp, length);
+                        foreach (var t in same)
+                            t.Read();
+                    });
+                    foreach (var t in same)
                         t.Notify();
-                    }
+                    busy = false;
                     _ = Catalog.QueueWrite(() => Catalog.Store([track]));
                     w.Close();
                 }
-                catch (IOException ex) when (ex.Message == "File changed") { w.Close(); if (MessageBox.Show(this, L("Plik zmienił się. Wczytać aktualne tagi?", "File changed. Reload tags?"), "Fala", MessageBoxButton.YesNo) == MessageBoxResult.Yes) Dispatcher.InvokeAsync(EditTags); }
+                catch (IOException ex) when (ex.Message == "File changed") { busy = false; w.Close(); if (MessageBox.Show(this, L("Plik zmienił się. Wczytać aktualne tagi?", "File changed. Reload tags?"), "Fala", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _ = Dispatcher.InvokeAsync(EditTags); }
                 catch (Exception ex) { Error(ex.Message); }
-                finally { if (reopen) Start(now!, resume, pos); else PrepareNext(); }
+                finally { busy = false; root.IsEnabled = true; if (reopen && current == null && station == null && !closed) Start(now!, resume, pos); else PrepareNext(); }
             }, true);
             w.ShowDialog();
         }

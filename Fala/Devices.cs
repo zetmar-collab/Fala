@@ -5,7 +5,7 @@ namespace Fala;
 
 public partial class MainWindow
 {
-    string activeDevice = ""; DateTime nextDevice, failedDevice;
+    string activeDevice = "", brokenDevice = ""; DateTime nextDevice, failedDevice;
     IWavePlayer OpenDevice(Mixer input)
     {
         activeDevice = "";
@@ -40,7 +40,11 @@ public partial class MainWindow
             try
             {
                 var d = en.GetDevice(prefs.Device);
-                if (d.State == DeviceState.Active)
+                bool active = d.State == DeviceState.Active;
+                // Use the default output until a failed device is reconnected or chosen again.
+                if (!active)
+                    brokenDevice = "";
+                if (active && brokenDevice != prefs.Device)
                     return d;
                 d.Dispose();
             }
@@ -55,7 +59,7 @@ public partial class MainWindow
                 Tune(s);
         }
         else if (current != null)
-            Start(current, Playing, Seek.Value);
+            Start(current, output == null ? pendingPlay : Playing, Seek.Value);
     }
     void RecoverDevice(Exception ex, bool resume = true)
     {
@@ -67,7 +71,7 @@ public partial class MainWindow
             return;
         }
         failedDevice = DateTime.UtcNow.AddSeconds(6);
-        prefs.Device = "";
+        brokenDevice = prefs.Device;
         if (selectedRadio is Station s)
             Tune(s);
         else if (current != null)
@@ -91,7 +95,7 @@ public partial class MainWindow
     {
         var outs = new MenuItem { Header = L("Wyjście dźwięku", "Audio output") + " • WASAPI" };
         menu.Items.Add(outs);
-        void Add(string id, string name) => Option(outs, name, () => { prefs.Device = id; SwitchOutput(); }, prefs.Device == id);
+        void Add(string id, string name) => Option(outs, name, () => { prefs.Device = id; brokenDevice = ""; SwitchOutput(); }, prefs.Device == id);
         Add("", L("Domyślne", "Default"));
         try
         {

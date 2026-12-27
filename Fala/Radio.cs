@@ -1,96 +1,10 @@
 using NAudio.Wave;
 using System.IO;
 using System.Net.Http;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
 namespace Fala;
 
-public sealed class RadioStream(Stream source, int metaInterval, Action<string> title, CancellationTokenSource? timeout = null) : Stream
-{
-    int left = metaInterval, interval = metaInterval;
-    long pos;
-    public override bool CanRead => true;
-    public override bool CanSeek => false;
-    public override bool CanWrite => false;
-    public override long Length => long.MaxValue;
-    public override long Position
-    {
-        get => pos; set => throw new NotSupportedException();
-    }
-    public override void Flush()
-    {
-    }
-    public override long Seek(long p, SeekOrigin o) => throw new NotSupportedException();
-    public override void SetLength(long value) => throw new NotSupportedException();
-    public override void Write(byte[] b, int i, int n) => throw new NotSupportedException();
-    public override int Read(byte[] b, int offset, int count)
-    {
-        int total = 0;
-        while (total < count)
-        {
-            if (interval > 0 && left == 0)
-            {
-                timeout?.CancelAfter(8000);
-                int size = source.ReadByte();
-                if (size < 0)
-                    break;
-                var meta = new byte[size * 16];
-                source.ReadExactly(meta);
-                var text = Encoding.UTF8.GetString(meta);
-                var start = text.IndexOf("StreamTitle='", StringComparison.OrdinalIgnoreCase);
-                if (start >= 0)
-                {
-                    var end = text.IndexOf("';", start + 13, StringComparison.Ordinal);
-                    if (end > start + 13)
-                        title(text[(start + 13)..end]);
-                }
-                left = interval;
-            }
-            timeout?.CancelAfter(8000);
-            int got = source.Read(b, offset + total, interval > 0 ? Math.Min(left, count - total) : count - total);
-            timeout?.CancelAfter(Timeout.Infinite);
-            if (got == 0)
-                break;
-            if (interval > 0)
-                left -= got;
-            total += got;
-            pos += got;
-        }
-        return total;
-    }
-    public void Decode(Action<BufferedWaveProvider> ready, CancellationToken cancel)
-    {
-        using var decoder = new NLayer.MpegFile(this);
-        var queue = new BufferedWaveProvider(WaveFormat.CreateIeeeFloatWaveFormat(decoder.SampleRate, decoder.Channels)) { BufferDuration = TimeSpan.FromSeconds(6) };
-        float[] samples = new float[4096];
-        byte[] bytes = new byte[samples.Length * 4];
-        bool sent = false;
-        while (!cancel.IsCancellationRequested)
-        {
-            while (queue.BufferedDuration.TotalSeconds > 4)
-            {
-                cancel.ThrowIfCancellationRequested();
-                Thread.Sleep(60);
-            }
-            int n = decoder.ReadSamples(samples, 0, samples.Length);
-            if (n == 0)
-                break;
-            Buffer.BlockCopy(samples, 0, bytes, 0, n * 4);
-            queue.AddSamples(bytes, 0, n * 4);
-            if (!sent && queue.BufferedDuration.TotalSeconds > .5)
-            {
-                ready(queue);
-                sent = true;
-            }
-        }
-        if (!sent)
-            throw new InvalidDataException("MP3");
-        while (queue.BufferedBytes > 0 && !cancel.IsCancellationRequested)
-            Thread.Sleep(80);
-    }
-}
 public partial class MainWindow
 {
     CancellationTokenSource? radioCancel;
@@ -102,18 +16,8 @@ public partial class MainWindow
         try
         {
             var data = await Network.Client.GetByteArrayAsync(s.Logo, ct);
-            using var ms = new MemoryStream(data);
-            var frame = System.Windows.Media.Imaging.BitmapFrame.Create(ms, System.Windows.Media.Imaging.BitmapCreateOptions.DelayCreation, System.Windows.Media.Imaging.BitmapCacheOption.None);
-            if (!Track.ValidSize(frame.PixelWidth, frame.PixelHeight))
+            if (Track.Decode(data) is not { } logo)
                 return;
-            ms.Position = 0;
-            var logo = new System.Windows.Media.Imaging.BitmapImage();
-            logo.BeginInit();
-            logo.StreamSource = ms;
-            logo.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-            logo.DecodePixelWidth = 400;
-            logo.EndInit();
-            logo.Freeze();
             if (!ct.IsCancellationRequested)
             {
                 Photo.Source = logo;
@@ -125,7 +29,6 @@ public partial class MainWindow
     Station? selectedRadio;
     string? station => selectedRadio?.Name;
     string? nowOnAir;
-    static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(20) };
     static bool ValidRadio(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.UserInfo == "";
 
     // A live source cannot be paused like a file. Keep the station and media keys,
@@ -189,9 +92,9 @@ public partial class MainWindow
         prefs.Recent.RemoveAll(s.Matches);
         prefs.Recent.Insert(0, s);
         prefs.Recent = prefs.Recent.Take(40).ToList();
+        airTitle = null;
         nowOnAir = L("Łączenie…", "Connecting…");
-        if (!IsTest)
-            unbind ??= Integration.Bind(new WindowInteropHelper(this).Handle, Media);
+        BindMedia();
         UpdateInfo();
         int retries = 0;
         try
@@ -241,61 +144,30 @@ public partial class MainWindow
         }
     }
 
-    async Task ReceiveRadio(Station s, CancellationToken session)
+    Task ReceiveRadio(Station s, CancellationToken session) => RadioReceiver.Receive(s, (queue, ct) => Dispatcher.Invoke(() =>
     {
-        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(session);
-        var ct = attempt.Token;
-        try
-        {
-            void Ready(BufferedWaveProvider queue) => Dispatcher.Invoke(() =>
-            {
-                if (ct.IsCancellationRequested)
-                    return;
-                radioBuffer = queue;
-                mixer = new Mixer(queue.ToSampleProvider());
-                ApplyEq();
-                UpdateVolume();
-                var device = output = OpenDevice(mixer);
-                device.PlaybackStopped += (_, e) => Dispatcher.InvokeAsync(() => { if (output == device && e.Exception != null) RecoverDevice(e.Exception); });
-                device.Play();
-                nowOnAir = "Radio • " + s.Quality;
-                Total.Text = "LIVE";
-                UpdateInfo();
-            });
-            if (s.Hls)
-            {
-                await External.Decode((sink, token) => Network.Hls(new Uri(s.Url), sink, token), Ready, ct);
-                return;
-            }
-            using var request = new HttpRequestMessage(HttpMethod.Get, s.Url);
-            request.Headers.TryAddWithoutValidation("Icy-MetaData", "1");
-            request.Headers.UserAgent.ParseAdd("Fala/3.1.0");
-            using var reply = await (s.BrowserId == null ? http : Network.Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            reply.EnsureSuccessStatusCode();
-            int interval = 0;
-            if (reply.Headers.TryGetValues("icy-metaint", out var values))
-                int.TryParse(values.FirstOrDefault(), out interval);
-            using var streamIn = await reply.Content.ReadAsStreamAsync(ct);
-            using var registration = ct.Register(streamIn.Dispose);
-            using var icy = new RadioStream(streamIn, interval, text => Dispatcher.InvokeAsync(() =>
-            {
-                if (!ct.IsCancellationRequested)
-                {
-                    nowOnAir = text;
-                    var line = s.Name + "  •  " + text;
-                    if (prefs.Air.FirstOrDefault() != line)
-                        prefs.Air.Insert(0, line);
-                    if (prefs.Air.Count > 200)
-                        prefs.Air.RemoveAt(200);
-                    UpdateInfo();
-                }
-            }), attempt);
-            if (s.Codec != "MP3" || reply.Content.Headers.ContentType?.MediaType is "audio/aac" or "audio/aacp" or "audio/ogg")
-                await External.Decode((sink, token) => Task.Run(() => icy.CopyTo(sink, 4096), token), Ready, ct);
-            else
-                await Task.Run(() => icy.Decode(Ready, ct), ct);
-        }
-        catch (Exception ex) when (ct.IsCancellationRequested && !session.IsCancellationRequested) { throw new IOException("Timeout", ex); }
-        finally { attempt.Cancel(); }
-    }
+        if (ct.IsCancellationRequested)
+            return;
+        radioBuffer = queue;
+        mixer = new Mixer(queue.ToSampleProvider());
+        ApplyEq();
+        UpdateVolume();
+        var device = output = OpenDevice(mixer);
+        device.PlaybackStopped += (_, e) => Dispatcher.InvokeAsync(() => { if (output == device && e.Exception != null) RecoverDevice(e.Exception); });
+        device.Play();
+        nowOnAir = "Radio • " + s.Quality;
+        Total.Text = "LIVE";
+        UpdateInfo();
+    }), (text, ct) => Dispatcher.InvokeAsync(() =>
+    {
+        if (ct.IsCancellationRequested)
+            return;
+        nowOnAir = airTitle = text;
+        var line = s.Name + "  •  " + text;
+        if (prefs.Air.FirstOrDefault() != line)
+            prefs.Air.Insert(0, line);
+        if (prefs.Air.Count > 200)
+            prefs.Air.RemoveAt(200);
+        UpdateInfo();
+    }), session, () => recorder);
 }

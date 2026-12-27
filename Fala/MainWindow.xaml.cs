@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Threading;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -27,8 +26,8 @@ public partial class MainWindow : Window
     int plan;
     Mixer? mixer;
     Action? unbind;
-    Button play = null!, mute = null!;
-    bool syncing, shuffle, repeat, bypass, closed;
+    Button play = null!, mute = null!, booksButton = null!;
+    bool syncing, shuffle, repeat, repeatOne, bypass, closed;
     int beforeMute = 70;
     readonly PlayOrder history = new();
     readonly HashSet<Track> failed = [];
@@ -65,7 +64,13 @@ public partial class MainWindow : Window
         {
             if (!syncing && reader == null && current != null)
                 pendingSeek = Seek.Value;
-            if (!syncing && reader != null)
+            if (!syncing && reader is { Slow: true })
+            {
+                seekTarget = Seek.Value;
+                seekAt = DateTime.UtcNow.AddMilliseconds(200);
+                Elapsed.Text = Track.Time(Seek.Value);
+            }
+            else if (!syncing && reader != null)
             {
                 try
                 {
@@ -91,23 +96,61 @@ public partial class MainWindow : Window
             TickShell();
             TickLibrary();
             PollDevice();
+            if (!IsTest && DateTime.UtcNow >= nextSave)
+                AutoSave();
             if (reader != null)
             {
                 if (Playing && reader.CurrentTime.TotalSeconds > .15)
                     failed.Clear();
-                syncing = true;
-                Seek.Value = reader.CurrentTime.TotalSeconds;
-                syncing = false;
-                Elapsed.Text = Track.Time(Seek.Value);
+                if (seekTarget is double target)
+                    ApplySeek(target);
+                else
+                {
+                    syncing = true;
+                    Seek.Value = reader.CurrentTime.TotalSeconds;
+                    syncing = false;
+                    Elapsed.Text = Track.Time(Seek.Value);
+                }
             }
         };
         timer.Start();
         Queue.MouseDoubleClick += (_, e) => { if (ItemsControl.ContainerFromElement(Queue, (DependencyObject)e.OriginalSource) is ListBoxItem row) Start((Track)row.Content); };
         Drop += async (_, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] files) await Import(files); };
         PreviewKeyDown += Keys;
-        Loaded += async (_, _) => { var args = Environment.GetCommandLineArgs().Skip(1).ToArray(); if (!IsTest) { if (prefs.Updates) CheckUpdates(true); if (args.Length > 0) await Import(args); else await ResumeSession(); } };
-        Closing += (_, _) => { closed = true; timer.Stop(); CloseShell(); Release(); Catalog.Flush().Wait(TimeSpan.FromSeconds(5)); unbind?.Invoke(); try { prefs.EqualizerEnabled = !bypass; if (!restoredData) prefs.Save(); } catch (Exception ex) { Error(ex.Message); } };
+        Loaded += async (_, _) => { var args = Environment.GetCommandLineArgs().Skip(1).ToArray(); if (!IsTest) { if (prefs.Updates) CheckUpdates(true); if (args.Length > 0) OpenFiles(args); else await ResumeSession(); } };
+        Closing += (_, _) => { closed = true; timer.Stop(); CloseShell(); Release(); scanStop.Cancel(); watch.Dispose(); Catalog.Flush().Wait(TimeSpan.FromSeconds(5)); unbind?.Invoke(); try { prefs.EqualizerEnabled = !bypass; if (!restoredData) prefs.Save(); } catch (Exception ex) { Error(ex.Message); } };
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        SizeChanged += (_, _) => Compact(ActualHeight < 745);
         RefreshUI();
+    }
+    // On low screens the player and the queue matter more than the equalizer.
+    void Compact(bool on)
+    {
+        EqRow.Height = new(on ? 0 : 210);
+        EqGap.Height = new(on ? 0 : 16);
+    }
+    double? seekTarget;
+    DateTime seekAt;
+    bool seeking;
+    // FFmpeg starts again after every jump, so wait until the slider stops moving.
+    async void ApplySeek(double target)
+    {
+        var engine = stream;
+        if (seeking || engine == null || DateTime.UtcNow < seekAt)
+            return;
+        seeking = true;
+        try
+        {
+            await Task.Run(() => engine.Seek(TimeSpan.FromSeconds(target)));
+        }
+        catch (Exception e) { Preferences.Log(e); }
+        finally
+        {
+            seeking = false;
+            if (seekTarget == target)
+                seekTarget = null;
+        }
     }
     void Error(string msg) => MessageBox.Show(this, msg, "Fala", MessageBoxButton.OK, MessageBoxImage.Information);
     Button Btn(Panel panel, string icon, string text, string tip, Action click, bool primary = false, bool clear = false, int size = 16)
@@ -120,16 +163,19 @@ public partial class MainWindow : Window
             content.Children.Add(new TextBlock { Text = text, FontWeight = FontWeights.SemiBold });
         System.Windows.Automation.AutomationProperties.SetName(b, text == "" ? tip : text);
         b.Content = content;
-        if (primary)
-        {
-            b.SetResourceReference(BackgroundProperty, "Mint");
-            b.SetResourceReference(ForegroundProperty, "OnMint");
-        }
-        else if (clear)
-            b.Background = Brushes.Transparent;
-        b.Click += (_, _) => click();
+        if (primary || clear)
+            Highlight(b, primary);
+        b.Click += (_, _) => { click(); Changed(); };
         panel.Children.Add(b);
         return b;
+    }
+    static void Highlight(Button b, bool on)
+    {
+        if (on)
+            b.SetResourceReference(BackgroundProperty, "Mint");
+        else
+            b.Background = Brushes.Transparent;
+        b.SetResourceReference(ForegroundProperty, on ? "OnMint" : "Ink");
     }
     static void Glyph(Button b, string icon) => ((TextBlock)((StackPanel)b.Content).Children[0]).Text = icon;
     void RefreshUI()
@@ -156,7 +202,8 @@ public partial class MainWindow : Window
         play.Height = 52;
         play.Margin = new(12, 0, 12, 0);
         Btn(Transport, "\uE893", "", L("Następny", "Next"), () => Step(1), false, true, 21);
-        Btn(Transport, "\uE8EE", "", L("Powtarzaj listę", "Repeat playlist"), () => { repeat = !repeat; PrepareNext(); RefreshUI(); }, repeat, true);
+        Btn(Transport, repeatOne ? "\uE8ED" : "\uE8EE", "", repeatOne ? L("Powtarzanie utworu", "Repeating one track") : repeat ? L("Powtarzanie listy", "Repeating the playlist") : L("Powtarzanie wyłączone", "Repeat is off"), CycleRepeat, repeat || repeatOne, true);
+        recordButton = Btn(Transport, "\uE7C8", "", L("Nagrywaj radio (na własny użytek)", "Record radio (for personal use)"), ToggleRecording, false, true);
         mute = Btn(Sound, "\uE767", "", L("Wycisz", "Mute") + " (M)", Mute, false, true);
         QueueLabel.Text = L("Kolejka", "Queue");
         Btn(QueueTools, "\uE710", "", L("Dodaj pliki", "Add files"), Open, false, true);
@@ -178,8 +225,9 @@ public partial class MainWindow : Window
         Btn(Features, "\uE90B", L("Moje listy", "My playlists"), "Ctrl+F", Lists, false, true);
         Btn(Features, "\uE740", L("Teraz gram", "Now playing"), "F11", () => Display(true), false, true);
         Btn(Features, "\uE8D2", L("Tekst", "Lyrics"), "LRC", Lyrics, false, true);
-        Btn(Features, "\uE736", L("Audiobooki", "Audiobooks"), "0.5× – 3×", Books, prefs.Books, true);
+        booksButton = Btn(Features, "\uE736", L("Audiobooki", "Audiobooks"), "0.5× – 3×", Books, BookMode, true);
         Btn(Features, "\uE787", L("Podcasty", "Podcasts"), "RSS", Podcasts, false, true);
+        Btn(Features, "\uE9D2", L("Statystyki", "Statistics"), L("Czas słuchania", "Listening time"), Statistics, false, true);
         Btn(Features, "\uE767", L("Wyjście", "Output"), "WASAPI", () => { var menu = new ContextMenu(); DeviceMenu(menu); menu.IsOpen = true; }, false, true);
         System.Windows.Automation.AutomationProperties.SetName(Seek, L("Pozycja", "Position"));
         System.Windows.Automation.AutomationProperties.SetName(Volume, L("Głośność", "Volume"));
@@ -187,13 +235,24 @@ public partial class MainWindow : Window
         UpdateVolume();
         UpdateInfo();
     }
+    // Off, the whole list, one track.
+    void CycleRepeat()
+    {
+        (repeat, repeatOne) = repeatOne ? (false, false) : repeat ? (false, true) : (true, false);
+        PrepareNext();
+        RefreshUI();
+    }
     void UpdateInfo()
     {
         Empty.Visibility = tracks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         CountLabel.Text = L("Liczba utworów", "Tracks") + "  ·  " + tracks.Count + (skipped > 0 ? L("   ·   Pominięto ", "   ·   Skipped ") + skipped : "");
         Song.Text = station ?? current?.Title ?? L("Wybierz utwór", "Choose a track");
-        Artist.Text = station != null ? nowOnAir : current?.Artist ?? L("Otwórz plik, folder lub listę", "Open a file, folder or playlist");
-        var active = Playing || radioCancel != null || current != null && output == null && pendingPlay;
+        Artist.Text = station != null ? (recorder != null ? "● REC   " : "") + nowOnAir : current?.Artist ?? L("Otwórz plik, folder lub listę", "Open a file, folder or playlist");
+        Highlight(booksButton, BookMode);
+        recordButton.Visibility = radioCancel != null ? Visibility.Visible : Visibility.Collapsed;
+        Highlight(recordButton, recorder != null);
+        var active = Active;
+        PushMedia();
         Glyph(play, active ? "\uE769" : "\uE768");
         System.Windows.Automation.AutomationProperties.SetName(play, active ? L("Pauza", "Pause") : L("Odtwórz", "Play"));
         play.ToolTip = (active ? L("Pauza", "Pause") : L("Odtwórz", "Play")) + L(" (Spacja)", " (Space)");
@@ -250,6 +309,41 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog(this) == true)
             await Import([dlg.FolderName]);
     }
+    bool Trust(string server)
+    {
+        if (prefs.Servers.Contains(server, StringComparer.OrdinalIgnoreCase))
+            return true;
+        if (IsTest || closed || MessageBox.Show(this, L("Lista zawiera pliki z serwera sieciowego ", "The playlist uses files on the network server ") + server +
+            L(". Zezwolić na połączenie? Windows może wysłać temu serwerowi dane logowania.", ". Allow it? Windows may send your sign-in data to that server."),
+            "Fala", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return false;
+        prefs.Servers.Add(server);
+        Changed();
+        return true;
+    }
+    readonly List<string> opening = [];
+    DispatcherTimer? openTimer;
+    // Explorer starts one process per selected file, so collect them into a single import.
+    internal void OpenFiles(string[] files)
+    {
+        opening.AddRange(files);
+        if (openTimer == null)
+        {
+            openTimer = new()
+            {
+                Interval = TimeSpan.FromMilliseconds(350)
+            };
+            openTimer.Tick += (_, _) =>
+            {
+                openTimer.Stop();
+                var batch = opening.Order(Library.Natural).ToArray();
+                opening.Clear();
+                _ = Import(batch, true);
+            };
+        }
+        openTimer.Stop();
+        openTimer.Start();
+    }
     public async Task Import(string[] files, bool force = false)
     {
         int version = importVersion;
@@ -257,6 +351,7 @@ public partial class MainWindow : Window
         try
         {
             skipped = 0;
+            var trust = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             bool first = force || (output == null && current == null && station == null);
             if (first)
                 failed.Clear();
@@ -267,7 +362,7 @@ public partial class MainWindow : Window
                 try
                 {
                     int missing = 0;
-                    using var it = Library.ExpandDeferred(input, () => missing++).GetEnumerator();
+                    using var it = Library.ExpandDeferred(input, () => missing++, host => trust.TryGetValue(host, out var ok) ? ok : trust[host] = Dispatcher.Invoke(() => Trust(host))).GetEnumerator();
                     bool any = false;
                     while (!closed && version == importVersion)
                     {
@@ -469,7 +564,7 @@ public partial class MainWindow : Window
         var help = new MenuItem { Header = L("Skróty klawiaturowe", "Keyboard shortcuts") };
         help.Click += (_, _) => Error(L("Esc   Stop\nCtrl + B   Biblioteka\nSpacja   Odtwarzanie / pauza\n← →   Przewijanie o 5 s\nCtrl + ← →   Poprzedni / następny\n↑ ↓   Głośność\nM   Wyciszenie\nEnter   Odtwórz zaznaczony\nDel   Usuń z kolejki\nCtrl + O   Pliki\nCtrl + Shift + O   Folder\nCtrl + L   Lista\nCtrl + S   Zapisz listę", "Esc   Stop\nCtrl + B   Library\nSpace   Play / pause\n← →   Seek 5 s\nCtrl + ← →   Previous / next\n↑ ↓   Volume\nM   Mute\nEnter   Play selection\nDel   Remove from queue\nCtrl + O   Files\nCtrl + Shift + O   Folder\nCtrl + L   Playlist\nCtrl + S   Save playlist"));
         var hot = new MenuItem { Header = unbind == null ? L("Klawisze multimedialne • bezczynne", "Media keys • idle") : Integration.Missing.Length == 0 ? L("Klawisze multimedialne • aktywne", "Media keys • active") : L("Ponów • zajęte ", "Retry • busy ") + string.Join(", ", Integration.Missing.Select(x => ((Key)KeyInterop.KeyFromVirtualKey(x)).ToString())) };
-        hot.Click += (_, _) => { if (unbind != null) { unbind.Invoke(); unbind = Integration.Bind(new WindowInteropHelper(this).Handle, Media); Settings(); } };
+        hot.Click += (_, _) => { if (unbind != null) { unbind.Invoke(); unbind = null; BindMedia(); Settings(); } };
         menu.Items.Add(hot);
         menu.Items.Add(reg);
         menu.Items.Add(apps);

@@ -1,0 +1,19 @@
+name: Test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet format Fala --verify-no-changes
+      - run: dotnet build Tests -c Release
+      # Desktop and Radio need an audio device, Live needs external stations.
+      - run: dotnet test Tests -c Release --no-build --filter "Category!=Desktop&Category!=Radio&Category!=Live"

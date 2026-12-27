@@ -3,22 +3,31 @@ using NAudio.Wave.SampleProviders;
 using NAudio.Dsp;
 namespace Fala;
 
+// Raised instead of the decoder's own error, so a damaged file is not mistaken for a failed sound card.
+public sealed class DecodeException(Exception inner) : Exception(inner.Message, inner);
+
 public sealed class Deck : ISampleProvider, IDisposable
 {
     public readonly Track Song;
     readonly WaveStream file; readonly double speed;
     ISampleProvider provider;
+    volatile bool disposed;
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
-    public TimeSpan TotalTime => file.TotalTime;
+    public TimeSpan TotalTime
+    {
+        get;
+    }
+    public bool Slow => file is PipeAudio;
     public TimeSpan CurrentTime
     {
         get
         {
+            // The audio thread may close the finished deck while the window still reads its position.
             try
             {
-                return file.CurrentTime;
+                return disposed ? TimeSpan.Zero : file.CurrentTime;
             }
-            catch (ObjectDisposedException) { return TimeSpan.Zero; }
+            catch (Exception) when (disposed) { return TimeSpan.Zero; }
         }
     }
     ISampleProvider ConvertSource()
@@ -28,7 +37,9 @@ public sealed class Deck : ISampleProvider, IDisposable
             s = new MonoToStereoSampleProvider(s);
         if (s.WaveFormat.Channels > 2)
             s = new MultiplexingSampleProvider([s], 2);
-        return s.WaveFormat.SampleRate == 44100 && speed == 1 ? s : new WdlResamplingSampleProvider(s, (int)(44100 / speed));
+        if (s.WaveFormat.SampleRate != 44100)
+            s = new WdlResamplingSampleProvider(s, 44100);
+        return speed == 1 ? s : new Tempo(s, speed);
     }
     public Deck(Track song, double rate = 1)
     {
@@ -46,7 +57,8 @@ public sealed class Deck : ISampleProvider, IDisposable
             catch when (External.Available && System.IO.Path.GetExtension(song.Location).ToLowerInvariant() is ".aac" or ".m4a" or ".flac") { file = new PipeAudio(song.Location); }
         try
         {
-            if (file.TotalTime <= TimeSpan.Zero)
+            TotalTime = file.TotalTime;
+            if (TotalTime <= TimeSpan.Zero)
                 throw new System.IO.InvalidDataException("Empty audio");
             provider = ConvertSource();
         }
@@ -57,8 +69,19 @@ public sealed class Deck : ISampleProvider, IDisposable
         file.CurrentTime = time;
         provider = ConvertSource();
     }
-    public int Read(float[] b, int offset, int count) => provider.Read(b, offset, count);
-    public void Dispose() => file.Dispose();
+    public int Read(float[] b, int offset, int count)
+    {
+        try
+        {
+            return provider.Read(b, offset, count);
+        }
+        catch (Exception e) { throw new DecodeException(e); }
+    }
+    public void Dispose()
+    {
+        disposed = true;
+        file.Dispose();
+    }
 }
 public sealed class Transition(Deck first) : ISampleProvider, IDisposable
 {
@@ -108,19 +131,14 @@ public sealed class Transition(Deck first) : ISampleProvider, IDisposable
                 return n;
             int start = mixed > 0 ? 0 : Math.Clamp(remaining - fade, 0, n);
             int overlap = Math.Min(fade - mixed, n - start);
-            if (overlap > 0)
+            if (overlap > 0 && MixNext(b, offset + start, overlap))
             {
-                if (temp.Length < overlap)
-                    temp = new float[overlap];
-                int got = prepared.Read(temp, 0, overlap);
-                for (int j = 0; j < got; j++)
-                {
-                    float k = (mixed + j) / (float)fade;
-                    b[offset + start + j] = b[offset + start + j] * (1 - k) + temp[j] * k;
-                }
-                mixed += got;
+                mixed += overlap;
+                // The rest of the old track is already silent, so do not wait for its end.
+                if (mixed >= fade)
+                    n = start + overlap;
             }
-            if (n < count)
+            if (prepared != null && (n < count || fade > 0 && mixed >= fade))
             {
                 var old = Active;
                 Active = prepared;
@@ -128,9 +146,34 @@ public sealed class Transition(Deck first) : ISampleProvider, IDisposable
                 mixed = 0;
                 Changed?.Invoke(Active);
                 old.Dispose();
-                n += Active.Read(b, offset + n, count - n);
+                if (n < count)
+                    n += Active.Read(b, offset + n, count - n);
             }
             return n;
+        }
+    }
+    bool MixNext(float[] b, int at, int overlap)
+    {
+        try
+        {
+            if (temp.Length < overlap)
+                temp = new float[overlap];
+            int got = prepared!.Read(temp, 0, overlap);
+            Array.Clear(temp, got, overlap - got);
+            for (int j = 0; j < overlap; j++)
+            {
+                float k = (mixed + j) / (float)fade;
+                b[at + j] = b[at + j] * (1 - k) + temp[j] * k;
+            }
+            return true;
+        }
+        catch (DecodeException)
+        {
+            // Finish the current track; the damaged one is reported when it is opened on its own.
+            prepared!.Dispose();
+            prepared = null;
+            mixed = 0;
+            return false;
         }
     }
     public void Dispose()

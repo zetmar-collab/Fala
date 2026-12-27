@@ -39,12 +39,12 @@ public static class RadioBrowser
     static readonly HttpClient client = new(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All, UseCookies = false })
     {
         BaseAddress = new Uri("https://de1.api.radio-browser.info/"),
-        Timeout = TimeSpan.FromSeconds(12),
+        Timeout = TimeSpan.FromSeconds(8),
         MaxResponseContentBufferSize = 2_000_000
     };
     static RadioBrowser()
     {
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/3.1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(Network.Agent);
     }
     sealed record Row(Guid stationuuid, string? name, string? url, string? url_resolved, string? codec, int hls,
         int lastcheckok, string? countrycode, string? tags, int bitrate, string? favicon);
@@ -123,16 +123,26 @@ public static class RadioBrowser
         catch (Exception e) { Preferences.Log(e); }
         throw new HttpRequestException();
     }
-    static async Task<IEnumerable<string>> Discover(CancellationToken ct)
+    // DNS lists the working mirrors, so discovery does not depend on the server that has just failed.
+    internal static async Task<IEnumerable<string>> Discover(CancellationToken ct)
     {
-        string[] mirrors = [];
+        var names = new List<string>();
         try
         {
-            using var doc = JsonDocument.Parse(await client.GetStringAsync("/json/servers", ct).ConfigureAwait(false));
-            mirrors = doc.RootElement.EnumerateArray().Select(x => x.GetProperty("name").GetString() ?? "").Where(x => x.EndsWith(".api.radio-browser.info", StringComparison.Ordinal) && Uri.CheckHostName(x) == UriHostNameType.Dns).ToArray();
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(4000);
+            var found = await Task.WhenAll((await Dns.GetHostAddressesAsync("all.api.radio-browser.info", limit.Token)).Select(async ip =>
+            {
+                try
+                {
+                    return (await Dns.GetHostEntryAsync(ip.ToString(), limit.Token)).HostName;
+                }
+                catch (System.Net.Sockets.SocketException) { return ""; }
+            }));
+            names.AddRange(found.Where(x => x.EndsWith(".api.radio-browser.info", StringComparison.OrdinalIgnoreCase)));
         }
-        catch (Exception e) { Preferences.Log(e); }
-        return mirrors.Append("all.api.radio-browser.info");
+        catch (Exception e) { ct.ThrowIfCancellationRequested(); Preferences.Log(e); }
+        return names.Concat(["de2.api.radio-browser.info", "fi1.api.radio-browser.info"]).Distinct(StringComparer.OrdinalIgnoreCase);
     }
     public static IEnumerable<KeyValuePair<string, string>> Countries(bool english)
     {

@@ -9,11 +9,44 @@ using System.Text.Json;
 
 namespace Fala;
 
+// One audiobook on the shelf: a folder with its own tempo and progress.
+public class BookInfo
+{
+    public string Folder { get; set; } = "";
+    public double Speed { get; set; } = 1;
+    public int Chapter
+    {
+        get; set;
+    }
+    public int Chapters
+    {
+        get; set;
+    }
+    public bool Finished
+    {
+        get; set;
+    }
+    public DateTime Opened
+    {
+        get; set;
+    }
+}
+
 public class Preferences
 {
     public static string Home { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fala");
     static string FileName => Path.Combine(Home, "settings.json");
     public bool EqualizerEnabled { get; set; } = true;
+    // Addresses can carry private tokens, so only the part before the query is kept.
+    internal static string Describe(Exception e)
+    {
+        var text = new StringBuilder($"{DateTime.Now:s}");
+        for (var x = e; x != null; x = x.InnerException)
+            text.Append($" {x.GetType().Name}: {x.Message.ReplaceLineEndings(" ")}");
+        foreach (var line in (e.StackTrace ?? "").Split('\n').Where(x => x.Contains("Fala.")).Take(4))
+            text.Append("\n    ").Append(line.Trim());
+        return System.Text.RegularExpressions.Regex.Replace(text.ToString(), @"(https?://)(?:[^\s/@]*@)?([^\s?#'""]+)[^\s'""]*", "$1$2") + "\n";
+    }
     public static void Log(Exception e)
     {
         try
@@ -22,7 +55,7 @@ public class Preferences
             var path = Path.Combine(Home, "errors.log");
             if (new FileInfo(path) is { Exists: true, Length: > 1000000 })
                 File.Move(path, path + ".old", true);
-            File.AppendAllText(path, $"{DateTime.Now:s} {e.GetType().Name}\n");
+            File.AppendAllText(path, Describe(e));
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -40,6 +73,10 @@ public class Preferences
         get; set;
     }
     public bool Repeat
+    {
+        get; set;
+    }
+    public bool RepeatOne
     {
         get; set;
     }
@@ -91,6 +128,67 @@ public class Preferences
     public Dictionary<string, List<double>> Marks { get; set; } = [];
     public string LastBookFolder { get; set; } = "";
     public Dictionary<string, string> BookFiles { get; set; } = [];
+    public List<BookInfo> Shelf { get; set; } = [];
+    public HashSet<string> BookItems { get; set; } = [];
+    public static string PodcastFolder => Path.Combine(Home, "Podcasts");
+    public static bool Under(string path, string folder) => folder.Length > 0 &&
+        path.StartsWith(Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    // Audiobook mode belongs to a file, so music keeps its normal tempo after a book or a podcast.
+    public BookInfo? BookOf(string path) => Shelf.Where(x => Under(path, x.Folder)).MaxBy(x => x.Folder.Length);
+    public bool IsBook(string path) => BookItems.Contains(path) || BookOf(path) != null || Under(path, PodcastFolder);
+    public double SpeedFor(string path) => BookOf(path)?.Speed ?? (IsBook(path) ? Speed : 1);
+    public EpisodeInfo Remember(Episode episode, string feed)
+    {
+        if (!Episodes.TryGetValue(episode.Url, out var info))
+            Episodes[episode.Url] = info = new();
+        (info.Title, info.Feed, info.Published) = (episode.Title, feed, episode.Published);
+        Track.Names[EpisodeInfo.PathFor(episode.Url)] = (episode.Title, feed);
+        return info;
+    }
+    static bool SamePath(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    public EpisodeState StateOf(string url) => Episodes.GetValueOrDefault(url)?.Finished == true ? EpisodeState.Finished :
+        Positions.GetValueOrDefault(EpisodeInfo.PathFor(url)) > 0 ? EpisodeState.Started : EpisodeState.New;
+    public void MarkEpisode(Episode episode, string feed, bool finished)
+    {
+        Remember(episode, feed).Finished = finished;
+        Positions.Remove(EpisodeInfo.PathFor(episode.Url));
+    }
+    public void FinishEpisode(string path)
+    {
+        foreach (var (url, info) in Episodes)
+            if (SamePath(EpisodeInfo.PathFor(url), path))
+                info.Finished = true;
+    }
+    public void RemoveBook(BookInfo book)
+    {
+        Shelf.Remove(book);
+        BookFiles.Remove(book.Folder);
+        if (SamePath(LastBookFolder ?? "", book.Folder))
+            LastBookFolder = "";
+        foreach (var path in Positions.Keys.Where(x => Under(x, book.Folder)).ToArray())
+            Positions.Remove(path);
+    }
+    public static string Recordings { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Fala");
+    public void MovePath(string old, string path)
+    {
+        bool Same(string? x) => string.Equals(x, old, StringComparison.OrdinalIgnoreCase);
+        foreach (var key in Lists.Keys.ToArray())
+            Lists[key] = Lists[key].Select(x => Same(x) ? path : x).ToArray();
+        foreach (var key in BookFiles.Where(x => Same(x.Value)).Select(x => x.Key).ToArray())
+            BookFiles[key] = path;
+        void Rename<T>(Dictionary<string, T> map)
+        {
+            if (map.Keys.FirstOrDefault(Same) is string key && map.Remove(key, out var value))
+                map.TryAdd(path, value);
+        }
+        Rename(Marks);
+        Rename(Positions);
+        if (BookItems.Remove(old))
+            BookItems.Add(path);
+    }
+    // Network servers that playlists may open.
+    public HashSet<string> Servers { get; set; } = [];
+    public Dictionary<string, EpisodeInfo> Episodes { get; set; } = [];
     public Dictionary<string, string> FeedTitles { get; set; } = [];
     public List<string> Feeds { get; set; } = [];
     public Dictionary<string, double> Positions { get; set; } = []; public string Device { get; set; } = ""; public int Target
@@ -144,6 +242,23 @@ public class Preferences
         p.Rules = p.Rules.Where(x => x.Value != null).ToDictionary();
         p.Marks = p.Marks.Where(x => x.Value != null).ToDictionary();
         p.Speed = Math.Clamp(p.Speed, .5, 3);
+        p.BookItems = p.BookItems.Where(x => !string.IsNullOrWhiteSpace(x)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (url, item) in p.Episodes.ToArray())
+            if (item == null)
+                p.Episodes.Remove(url);
+            else
+                Track.Names[EpisodeInfo.PathFor(url)] = (item.Title, item.Feed);
+        p.Shelf.RemoveAll(x => string.IsNullOrWhiteSpace(x?.Folder));
+        foreach (var book in p.Shelf)
+            book.Speed = Math.Clamp(book.Speed, .5, 3);
+        // Settings from 3.1 kept one tempo and no shelf.
+        foreach (var folder in p.BookFiles.Keys.Append(p.LastBookFolder ?? "").Where(x => x.Length > 0).ToArray())
+            if (!p.Shelf.Any(x => x.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase)))
+                p.Shelf.Add(new()
+                {
+                    Folder = folder,
+                    Speed = p.Speed
+                });
         if (p.Target is < -30 or > -10)
             p.Target = 0;
         p.Position = Math.Clamp(p.Position, 0, 1e8);
@@ -167,7 +282,15 @@ public class Preferences
         }
         return new();
     }
-    static readonly string[] PrivateFields = ["Stations", "Recent", "Feeds", "FeedTitles"];
+    static readonly string[] PrivateFields = ["Stations", "Recent", "Feeds", "FeedTitles", "Episodes", "Air"];
+    string saved = "";
+    public bool SaveIfChanged()
+    {
+        if (JsonSerializer.Serialize(this) == saved)
+            return false;
+        Save();
+        return true;
+    }
     public void Save()
     {
         Directory.CreateDirectory(Home);
@@ -183,6 +306,7 @@ public class Preferences
             else
                 File.Move(tmp, FileName);
             recovered = false;
+            saved = JsonSerializer.Serialize(this);
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
     }

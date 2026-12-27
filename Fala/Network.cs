@@ -4,6 +4,58 @@ using System.Net.Http;
 using System.Net.Sockets;
 namespace Fala;
 
+// SHOUTcast 1 servers answer "ICY 200 OK", which HttpClient rejects. Present it as HTTP/1.0.
+internal sealed class IcyReply(Stream inner) : Stream
+{
+    byte[]? head;
+    int at;
+    bool started;
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => true;
+    public override long Length => throw new NotSupportedException();
+    public override long Position
+    {
+        get => throw new NotSupportedException(); set => throw new NotSupportedException();
+    }
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+    {
+        // An empty read only waits for data.
+        if (buffer.Length == 0 && head == null)
+            return await inner.ReadAsync(buffer, ct);
+        if (!started)
+        {
+            started = true;
+            var first = new byte[4];
+            int n = await inner.ReadAtLeastAsync(first, 4, false, ct);
+            head = first.AsSpan(0, n).SequenceEqual("ICY "u8) ? "HTTP/1.0 "u8.ToArray() : first[..n];
+        }
+        if (head == null)
+            return await inner.ReadAsync(buffer, ct);
+        int count = Math.Min(buffer.Length, head.Length - at);
+        head.AsMemory(at, count).CopyTo(buffer);
+        at += count;
+        if (at == head.Length)
+            head = null;
+        return count;
+    }
+    public override Task<int> ReadAsync(byte[] b, int offset, int count, CancellationToken ct) => ReadAsync(b.AsMemory(offset, count), ct).AsTask();
+    public override int Read(byte[] b, int offset, int count) => started && head == null ? inner.Read(b, offset, count) : ReadAsync(b.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) => inner.WriteAsync(buffer, ct);
+    public override Task WriteAsync(byte[] b, int offset, int count, CancellationToken ct) => inner.WriteAsync(b, offset, count, ct);
+    public override void Write(byte[] b, int offset, int count) => inner.Write(b, offset, count);
+    public override void Flush() => inner.Flush();
+    public override Task FlushAsync(CancellationToken ct) => inner.FlushAsync(ct);
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            inner.Dispose();
+        base.Dispose(disposing);
+    }
+}
+
 internal static class Network
 {
     internal static bool Public(IPAddress ip)
@@ -17,11 +69,38 @@ internal static class Network
             b[0] == 192 && b[1] is 168 or 0 || b[0] == 198 && b[1] is 18 or 19 ||
             b[0] == 172 && b[1] is >= 16 and <= 31 || b[0] == 169 && b[1] == 254);
     }
+    // One place for the version sent to servers.
+    public static readonly string Agent = "Fala/" + typeof(Network).Assembly.GetName().Version!.ToString(3);
     public static readonly HttpClient Client = Create();
+    // Addresses typed by the user may also point to the local network.
+    public static readonly HttpClient Direct = new(new SocketsHttpHandler { PlaintextStreamFilter = Icy }) { Timeout = TimeSpan.FromSeconds(20) };
+    static ValueTask<Stream> Icy(SocketsHttpPlaintextStreamFilterContext context, CancellationToken ct) => new(new IcyReply(context.PlaintextStream));
+    internal static async Task<MemoryStream> Download(HttpClient client, string url, int limit, CancellationToken ct)
+    {
+        using var reply = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        reply.EnsureSuccessStatusCode();
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await using var source = await reply.Content.ReadAsStreamAsync(ct);
+        var result = new MemoryStream();
+        var block = new byte[65536];
+        while (true)
+        {
+            idle.CancelAfter(20000);
+            int n = await source.ReadAsync(block, idle.Token);
+            if (n == 0)
+                break;
+            if (result.Length + n > limit)
+                throw new InvalidDataException(limit / 1_000_000 + " MB");
+            result.Write(block, 0, n);
+        }
+        result.Position = 0;
+        return result;
+    }
     static HttpClient Create()
     {
         var handler = new SocketsHttpHandler
         {
+            PlaintextStreamFilter = Icy,
             UseProxy = false,
             UseCookies = false,
             MaxAutomaticRedirections = 5,
@@ -45,7 +124,7 @@ internal static class Network
             }
         };
         var c = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 3_000_000 };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/3.1.0");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd(Agent);
         return c;
     }
     // Follow live MPEG-TS media playlists without handing remote URLs to a decoder.

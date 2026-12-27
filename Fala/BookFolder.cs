@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,20 +11,22 @@ public partial class MainWindow
     {
         if (!Directory.Exists(folder))
             throw new DirectoryNotFoundException(folder);
-        var order = Comparer<string>.Create((a, b) => CultureInfo.CurrentCulture.CompareInfo.Compare(
-            a, b, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering));
-        return Library.Expand(folder, sorted: false).OrderBy(path => path, order)
+        return Library.Expand(folder, sorted: false).OrderBy(path => path, Library.Natural)
             .ThenBy(path => path, StringComparer.Ordinal).Select(path => new Track(path).Read()).ToArray();
     }
 
+    bool BookMode => current != null && prefs.IsBook(current.Location);
     void RememberBook()
     {
-        if (!prefs.Books || current == null || reader == null || prefs.LastBookFolder.Length == 0)
+        if (!BookMode || current == null || reader == null)
             return;
-        var folder = prefs.LastBookFolder;
-        if (current.Location.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar,
-            StringComparison.OrdinalIgnoreCase))
-            prefs.BookFiles[folder] = current.Location;
+        prefs.Positions[current.Location] = Seek.Maximum - Seek.Value < 1 ? 0 : Seek.Value;
+        if (prefs.BookOf(current.Location) is not BookInfo book)
+            return;
+        prefs.BookFiles[book.Folder] = current.Location;
+        var chapters = tracks.Where(x => Preferences.Under(x.Location, book.Folder)).ToList();
+        book.Chapters = chapters.Count;
+        book.Chapter = chapters.IndexOf(current) + 1;
     }
 
     internal async Task PlayBook(string folder, Track[] chapters, double speed)
@@ -35,9 +36,16 @@ public partial class MainWindow
         importVersion++;
         Stop();
         prefs.LastBookFolder = folder;
-        prefs.Books = true;
-        prefs.Speed = speed;
-        shuffle = repeat = false;
+        var book = prefs.Shelf.Find(x => x.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase));
+        if (book == null)
+            prefs.Shelf.Add(book = new()
+            {
+                Folder = folder
+            });
+        book.Speed = Math.Clamp(speed, .5, 3);
+        book.Opened = DateTime.UtcNow;
+        book.Finished = false;
+        shuffle = repeat = repeatOne = false;
         history.Clear();
         failed.Clear();
         skipped = 0;
@@ -51,11 +59,24 @@ public partial class MainWindow
         await LoadSong(start, true, -1);
     }
 
+    string Describe(BookInfo book)
+    {
+        var text = Path.GetFileName(Path.TrimEndingDirectorySeparator(book.Folder));
+        text = (text.Length > 0 ? text : book.Folder) + $"   •   {book.Speed:0.##}×";
+        if (book.Finished)
+            return text + "   •   ✓ " + L("Przesłuchana", "Finished");
+        if (book.Chapters > 0)
+            text += "   •   " + L("Rozdział ", "Chapter ") + book.Chapter + "/" + book.Chapters;
+        if (prefs.BookFiles.TryGetValue(book.Folder, out var file) && prefs.Positions.GetValueOrDefault(file) is > 0 and var position)
+            text += "   •   " + Track.Time(position);
+        return text;
+    }
+
     void BookPicker(DockPanel root, Window w, ComboBox rate)
     {
         var row = Row(root);
         var recent = prefs.LastBookFolder;
-        async void OpenFolder(string folder)
+        async void OpenFolder(string folder, double? own = null)
         {
             row.IsEnabled = false;
             try
@@ -68,7 +89,7 @@ public partial class MainWindow
                     MessageBox.Show(w, L("W tym folderze nie znaleziono plików audio.", "No audio files found in this folder."), "Fala");
                     return;
                 }
-                var speed = rate.SelectedItem is double value ? value : 1;
+                var speed = own ?? (rate.SelectedItem is double value ? value : 1);
                 w.Close();
                 await PlayBook(folder, files, speed);
             }
@@ -84,18 +105,29 @@ public partial class MainWindow
             if (picker.ShowDialog(w) == true)
                 OpenFolder(picker.FolderName);
         }, true);
-        if (recent.Length > 0)
+        var shelf = Rows();
+        shelf.Height = 150;
+        void Fill() => shelf.ItemsSource = prefs.Shelf.OrderByDescending(x => x.Opened).Select(x => new ListBoxItem { Tag = x, Content = Describe(x), ToolTip = x.Folder }).ToList();
+        BookInfo? Chosen() => (shelf.SelectedItem as ListBoxItem)?.Tag as BookInfo;
+        void Resume()
         {
-            Btn(row, "\uE768", L("Wznów", "Resume"), recent, () => OpenFolder(recent));
-            row.Children.Add(new TextBlock
-            {
-                Text = Path.GetFileName(recent),
-                ToolTip = recent,
-                MaxWidth = 210,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center
-            });
+            if ((Chosen() ?? prefs.Shelf.MaxBy(x => x.Opened)) is BookInfo book)
+                OpenFolder(book.Folder, book.Speed);
         }
+        shelf.MouseDoubleClick += (_, _) => { if (Chosen() != null) Resume(); };
+        Btn(row, "\uE768", L("Wznów", "Resume"), L("Zaznaczona lub ostatnia książka", "Selected or latest book"), Resume);
+        Btn(row, "", L("Zdejmij z półki", "Remove from shelf"), L("Pliki zostają na dysku", "Files stay on the disk"), () =>
+        {
+            if (Chosen() is not BookInfo book || MessageBox.Show(w, L("Zdjąć książkę z półki i zapomnieć postęp? Pliki zostaną na dysku.", "Remove this book and forget its progress? The files stay on the disk."),
+                "Fala", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+            prefs.RemoveBook(book);
+            Fill();
+            UpdateInfo();
+        });
+        Fill();
+        DockPanel.SetDock(shelf, Dock.Top);
+        root.Children.Add(shelf);
         Row(root).Children.Add(new TextBlock
         {
             Text = L("Folder zastąpi kolejkę. Rozdziały z podfolderów też zostaną odtworzone.",

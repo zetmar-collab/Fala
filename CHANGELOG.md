@@ -1,3 +1,33 @@
+# 3.2.0
+
+Nowości
+
+- **Panel multimediów Windows** pokazuje tytuł, okładkę i postęp oraz obsługuje klawisze i słuchawki.
+- **Powtarzanie utworu**. Przycisk przełącza kolejno: wyłączone, cała lista, jeden utwór.
+- **Tempo bez zmiany wysokości głosu** w audiobookach i podcastach.
+- **Podcasty**: stan odcinka, filtry, odświeżanie wszystkich kanałów, samo pobieranie i usuwanie pobranych plików.
+- **Półka audiobooków** z postępem i osobnym tempem każdej książki.
+- **Nagrywanie radia** bez ponownej kompresji, z podziałem na utwory dla MP3 i AAC.
+- **Statystyki słuchania** za miesiąc, rok i cały okres.
+- **Porządki w bibliotece**: usuwanie wpisów, możliwe duplikaty, pokazywanie pliku w Eksploratorze.
+- **Okładki z folderu**, gdy plik nie ma własnej.
+
+Poprawki
+
+- Ustawienia zapisują się w trakcie pracy, a nie tylko przy zamknięciu. Nieoczekiwany błąd jest zapisywany w dzienniku i nie zamyka od razu programu.
+- Po przenikaniu nie wraca już fragment poprzedniego utworu.
+- Uszkodzony plik nie zmienia wybranego wyjścia dźwięku i nie przerywa kolejki.
+- Wskazanie przeniesionego pliku łączy historię zamiast zgłaszać błąd.
+- Tempo i pozycja audiobooka nie przechodzą na muzykę.
+- Radio obsługuje stare serwery SHOUTcast. Tytuły i teksty w Windows-1250 mają polskie znaki.
+- Nieudany odczyt tagów nie zastępuje danych w bibliotece. Pliki OneDrive dostępne tylko online są widoczne i nie są pobierane przy skanowaniu.
+- Kilka plików otwartych naraz z Eksploratora tworzy jedną kolejkę.
+- Listy z plikami na serwerze sieciowym działają po wyrażeniu zgody.
+- Kanały RSS do 40 MB i czytelne komunikaty błędów. Serwery Radio Browser są wyszukiwane przez DNS.
+- Utwór liczy się jako odtworzony po 30 sekundach lub połowie nagrania. Czas uśpienia komputera nie jest wliczany.
+- Biblioteka otwiera się od razu z zapisanymi danymi i śledzi zmiany w folderach.
+- Historia tytułów radiowych i odcinków jest szyfrowana. Podpisana Fala przyjmuje tylko aktualizacje tego samego wydawcy.
+
 # 3.1.0
 
 - **Audiobooki**. Wybierz folder, a Fala odtworzy rozdziały razem z plikami w podfolderach, w kolejności 1, 2, 10. Wznów otwiera ostatni folder w zapamiętanym miejscu.

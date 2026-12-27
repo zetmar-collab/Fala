@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Interop;
 using NAudio.Wave;
 namespace Fala;
 
@@ -12,7 +11,12 @@ public partial class MainWindow
         if (engine == null || current == null)
             return;
         int i = tracks.IndexOf(current);
-        var target = !prefs.Books && !shuffle && prefs.Continuous && i >= 0 && tracks.Count > 0 && (i + 1 < tracks.Count || repeat) ? tracks[(i + 1) % tracks.Count] : null;
+        var target = !BookMode && !shuffle && prefs.Continuous && i >= 0 && tracks.Count > 0 && (i + 1 < tracks.Count || repeat) ? tracks[(i + 1) % tracks.Count] : null;
+        // One repeated track is prepared like any other, so it loops without a gap.
+        if (repeatOne && i >= 0 && !BookMode && prefs.Continuous)
+            target = current;
+        if (target != null && prefs.IsBook(target.Location))
+            target = null;
         if (target == scheduled && target != null)
             return;
         int rev = ++plan;
@@ -28,7 +32,7 @@ public partial class MainWindow
                 next.Dispose();
                 return;
             }
-            engine.Prepare(next, prefs.Crossfade);
+            engine.Prepare(next, target == engine.Active.Song ? 0 : prefs.Crossfade);
         }
         catch (Exception e) { Preferences.Log(e); }
     }
@@ -37,7 +41,7 @@ public partial class MainWindow
         if (stream != engine)
             return;
         CountTime();
-        counted = false;
+        listening.Reset();
         reader = active;
         current = active.Song;
         scheduled = null;
@@ -62,15 +66,16 @@ public partial class MainWindow
     void Release()
     {
         RememberBook();
-        if (prefs.Books && reader != null && current != null)
-            prefs.Positions[current.Location] = Seek.Maximum - Seek.Value < 1 ? 0 : Seek.Value;
+        seekTarget = null;
         radioBuffer = null;
+        recorder?.Dispose();
+        recorder = null;
         var cancel = radioCancel;
         radioCancel = null;
         cancel?.Cancel();
         selectedRadio = null;
         CountTime();
-        counted = false;
+        listening.Reset();
         var old = output;
         output = null;
         var audio = stream;
@@ -102,14 +107,14 @@ public partial class MainWindow
         Release();
         var gen = plan;
         pendingPlay = playNow;
-        pendingSeek = position < 0 && prefs.Books ? prefs.Positions.GetValueOrDefault(t.Location) : Math.Max(0, position);
+        pendingSeek = position < 0 && prefs.IsBook(t.Location) ? prefs.Positions.GetValueOrDefault(t.Location) : Math.Max(0, position);
         try
         {
             current = t;
             Queue.SelectedItem = t;
             Queue.ScrollIntoView(t);
             UpdateInfo();
-            var speed = prefs.Books ? prefs.Speed : 1;
+            var speed = prefs.SpeedFor(t.Location);
             var deck = await Task.Run(() => new Deck(t, speed));
             if (gen != plan || closed)
             {
@@ -129,10 +134,10 @@ public partial class MainWindow
             {
                 if (device != output)
                     return;
-                if (e.Exception != null)
-                {
+                if (e.Exception is DecodeException && current != null)
+                    SkipBroken(current, e.Exception);
+                else if (e.Exception != null)
                     RecoverDevice(e.Exception);
-                }
                 else
                 {
                     failed.Clear();
@@ -144,12 +149,18 @@ public partial class MainWindow
             Elapsed.Text = "0:00";
             Total.Text = Track.Time(Seek.Maximum);
             if (position > 0)
-                Seek.Value = Math.Min(position, Math.Max(0, Seek.Maximum - .2));
+            {
+                position = Math.Min(position, Math.Max(0, Seek.Maximum - .2));
+                engine.Seek(TimeSpan.FromSeconds(position));
+                syncing = true;
+                Seek.Value = position;
+                syncing = false;
+                Elapsed.Text = Track.Time(position);
+            }
             PrepareNext();
             if (playNow)
                 device.Play();
-            if (!IsTest)
-                unbind ??= Integration.Bind(new WindowInteropHelper(this).Handle, Media);
+            BindMedia();
             Photo.Source = null;
             Art.Visibility = Visibility.Visible;
             UpdateInfo();
@@ -160,7 +171,7 @@ public partial class MainWindow
                 Art.Visibility = Visibility.Collapsed;
             }
         }
-        catch (Exception ex) { if (current != t || gen != plan && reader == null) return; if (reader == null) SkipBroken(t, ex, pendingPlay); else RecoverDevice(ex, playNow); }
+        catch (Exception ex) { if (current != t || gen != plan && reader == null) return; if (reader == null || ex is DecodeException) SkipBroken(t, ex, reader == null ? pendingPlay : playNow); else RecoverDevice(ex, playNow); }
     }
     void SkipBroken(Track t, Exception ex, bool playNow = true)
     {
@@ -168,21 +179,15 @@ public partial class MainWindow
         skipped++;
         failed.Add(t);
         t.MarkFailed();
-        int i = tracks.IndexOf(t);
         Stop();
         var generation = plan;
-        if (i < 0 || failed.Count >= tracks.Count)
+        if (!tracks.Contains(t) || failed.Count >= tracks.Count)
             return;
-        Track? next = null;
-        for (int n = 1; n < tracks.Count && (repeat || i + n < tracks.Count); n++)
-        {
-            var item = tracks[(i + n) % tracks.Count];
-            if (!failed.Contains(item))
-            {
-                next = item;
-                break;
-            }
-        }
+        Track? next = t;
+        for (int n = 0; n < tracks.Count && next != null && failed.Contains(next); n++)
+            next = history.Next(tracks, next, 1, shuffle, repeat, true);
+        if (next != null && failed.Contains(next))
+            next = null;
         if (next != null)
             Dispatcher.InvokeAsync(() => { if (generation == plan && !closed && current == null && station == null && tracks.Contains(next)) Start(next, playNow); });
     }
@@ -235,15 +240,23 @@ public partial class MainWindow
         }
         if (tracks.Count == 0)
             return;
+        if (auto && current != null && Preferences.Under(current.Location, Preferences.PodcastFolder))
+            prefs.FinishEpisode(current.Location);
+        if (auto && repeatOne && current != null)
+        {
+            Start(current, true, 0);
+            return;
+        }
         var next = history.Next(tracks, current, delta, shuffle, repeat, auto);
         if (next == null)
         {
             var finished = current?.Location;
             Stop();
-            if (auto && finished != null && prefs.BookFiles.GetValueOrDefault(prefs.LastBookFolder) == finished)
+            if (auto && finished != null && prefs.BookOf(finished) is BookInfo book)
             {
-                prefs.BookFiles.Remove(prefs.LastBookFolder);
+                prefs.BookFiles.Remove(book.Folder);
                 prefs.Positions[finished] = 0;
+                book.Finished = true;
             }
             Queue.SelectedIndex = 0;
             return;

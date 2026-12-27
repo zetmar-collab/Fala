@@ -16,6 +16,16 @@ public sealed class Track(string path) : System.ComponentModel.INotifyPropertyCh
         PropertyChanged?.Invoke(this, new(nameof(Title)));
     }
     public string Location => path;
+    // Titles from podcast feeds, used when a downloaded file has no tags of its own.
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Title, string Artist)> Names = new(StringComparer.OrdinalIgnoreCase);
+    public bool Attempted
+    {
+        get; private set;
+    }
+    public bool Loaded
+    {
+        get; private set;
+    }
     public string Title { get; private set; } = Path.GetFileNameWithoutExtension(path);
     public string Artist { get; private set; } = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
     public string Album { get; private set; } = "";
@@ -36,12 +46,15 @@ public sealed class Track(string path) : System.ComponentModel.INotifyPropertyCh
     public static string Time(double s) => (s >= 3600 ? ((long)s / 3600) + ":" : "") + TimeSpan.FromSeconds(Math.Max(0, s)).ToString(s >= 3600 ? @"mm\:ss" : @"m\:ss");
     public Track Read()
     {
+        Attempted = true;
         try
         {
             using var f = TagLib.File.Create(path);
             ReplayGain = double.IsFinite(f.Tag.ReplayGainTrackGain) ? f.Tag.ReplayGainTrackGain : null;
             Title = Path.GetFileNameWithoutExtension(path);
             Artist = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
+            if (Names.TryGetValue(path, out var name))
+                (Title, Artist) = name;
             if (!string.IsNullOrWhiteSpace(f.Tag.Title))
                 Title = f.Tag.Title;
             if (!string.IsNullOrWhiteSpace(f.Tag.JoinedPerformers))
@@ -52,6 +65,7 @@ public sealed class Track(string path) : System.ComponentModel.INotifyPropertyCh
             Album = f.Tag.Album ?? "";
             Genre = f.Tag.JoinedGenres ?? "";
             Length = Time(f.Properties.Duration.TotalSeconds);
+            Loaded = true;
         }
         catch (Exception ex) { if (!File.Exists(path)) MarkFailed(); else Preferences.Log(ex); }
         return this;
@@ -63,26 +77,60 @@ public sealed class Track(string path) : System.ComponentModel.INotifyPropertyCh
         {
             using var f = TagLib.File.Create(path);
             var p = f.Tag.Pictures.OrderByDescending(x => x.Type == TagLib.PictureType.FrontCover).FirstOrDefault();
-            if (p == null || p.Data.Count > 24000000)
-                return null;
-            using var stream = new MemoryStream(p.Data.Data);
-            var frame = BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-            if (!ValidSize(frame.PixelWidth, frame.PixelHeight))
-                return null;
-            stream.Position = 0;
-            var img = new BitmapImage();
-            img.BeginInit();
-            img.CacheOption = BitmapCacheOption.OnLoad;
-            img.StreamSource = stream;
-            if (frame.PixelWidth >= frame.PixelHeight)
-                img.DecodePixelWidth = 600;
-            else
-                img.DecodePixelHeight = 600;
-            img.EndInit();
-            img.Freeze();
-            return img;
+            if (p != null && Decode(p.Data.Data) is { } image)
+                return image;
+        }
+        catch (Exception ex) { Preferences.Log(ex); }
+        try
+        {
+            return FolderCover();
         }
         catch (Exception ex) { Preferences.Log(ex); return null; }
+    }
+    BitmapImage? FolderCover()
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(path));
+        foreach (var name in new[] { "cover", "folder", "front", "album" })
+            foreach (var ext in new[] { ".jpg", ".jpeg", ".png" })
+                if (new FileInfo(Path.Combine(folder!, name + ext)) is { Exists: true, Length: < 24000000 } file && !Library.OnlineOnly(file))
+                    return Decode(File.ReadAllBytes(file.FullName));
+        return null;
+    }
+    internal static BitmapImage? Decode(byte[] data)
+    {
+        if (data.Length > 24000000)
+            return null;
+        using var stream = new MemoryStream(data);
+        var frame = BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+        if (!ValidSize(frame.PixelWidth, frame.PixelHeight))
+            return null;
+        stream.Position = 0;
+        var img = new BitmapImage();
+        img.BeginInit();
+        img.CacheOption = BitmapCacheOption.OnLoad;
+        img.StreamSource = stream;
+        if (frame.PixelWidth >= frame.PixelHeight)
+            img.DecodePixelWidth = 600;
+        else
+            img.DecodePixelHeight = 600;
+        img.EndInit();
+        img.Freeze();
+        return img;
+    }
+}
+
+static class PlainText
+{
+    static readonly Encoding strict = new UTF8Encoding(false, true);
+    // Older Polish stations and lyric files use Windows-1250.
+    public static string Decode(byte[] data)
+    {
+        try
+        {
+            using var reader = new StreamReader(new MemoryStream(data), strict, true);
+            return reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException) { return CodePagesEncodingProvider.Instance.GetEncoding(1250)!.GetString(data); }
     }
 }
 
@@ -90,19 +138,38 @@ public static class Library
 {
     public static readonly string[] Audio = [".mp3", ".wav", ".flac", ".m4a", ".aac", ".wma", ".aif", ".aiff", ".ogg", ".opus", ".ape", ".alac", ".m4b", ".oga"];
     public static readonly string[] Lists = [".m3u", ".m3u8", ".pls"];
-    static bool IsAudio(string p) => Audio.Contains(Path.GetExtension(p).ToLowerInvariant());
-    public static IEnumerable<string> ExpandDeferred(string input, Action? missed = null)
+    static bool IsAudio(ReadOnlySpan<char> p)
     {
-        foreach (var path in Expand(input, missed))
+        var ext = Path.GetExtension(p);
+        foreach (var known in Audio)
+            if (ext.Equals(known, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+    public static readonly IComparer<string> Natural = Comparer<string>.Create((a, b) => System.Globalization.CultureInfo.CurrentCulture.CompareInfo.Compare(
+        a, b, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering));
+    // Reading such a file would make OneDrive download it.
+    internal static bool OnlineOnly(FileInfo f) => ((int)f.Attributes & (0x400000 | (int)FileAttributes.Offline)) != 0;
+    // OneDrive marks its files as reparse points too, so skip only real links.
+    static bool Link(ref System.IO.Enumeration.FileSystemEntry e) => e.Attributes.HasFlag(FileAttributes.ReparsePoint) && e.ToFileSystemInfo().LinkTarget != null;
+    static IEnumerable<string> Files(string folder) => new System.IO.Enumeration.FileSystemEnumerable<string>(folder, (ref System.IO.Enumeration.FileSystemEntry e) => e.ToFullPath(),
+        new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.Hidden })
+    {
+        ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.IsDirectory && IsAudio(e.FileName) && !Link(ref e),
+        ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !Link(ref e)
+    };
+    static string? Server(string path) => path.StartsWith(@"\\") ? path[2..].Split('\\')[0] : null;
+    public static IEnumerable<string> ExpandDeferred(string input, Action? missed = null, Func<string, bool>? trusted = null)
+    {
+        foreach (var path in Expand(input, missed, trusted: trusted))
             yield return path;
     }
-    public static IEnumerable<string> Expand(string input, Action? missed = null, bool sorted = true)
+    public static IEnumerable<string> Expand(string input, Action? missed = null, bool sorted = true, Func<string, bool>? trusted = null)
     {
         var path = Path.GetFullPath(input);
         if (Directory.Exists(path))
         {
-            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.Hidden };
-            var files = Directory.EnumerateFiles(path, "*", options).Where(IsAudio);
+            var files = Files(path);
             return sorted ? files.Order(StringComparer.CurrentCultureIgnoreCase) : files;
         }
         if (IsAudio(path))
@@ -112,6 +179,10 @@ public static class Library
             return [];
         if (new FileInfo(path).Length > 16 * 1024 * 1024)
             throw new InvalidDataException("Playlist > 16 MiB");
+        // Opening a network path sends Windows credentials, so a playlist needs consent for each foreign server.
+        var home = Server(path);
+        bool Allowed(string file) => Server(file) is not string host || host.Equals(home, StringComparison.OrdinalIgnoreCase) ||
+            host is not ("" or "?" or ".") && trusted?.Invoke(host) == true;
         List<string> Parse(Encoding encoding)
         {
             var rawLines = File.ReadLines(path, encoding);
@@ -136,7 +207,7 @@ public static class Library
                 line = line.Trim('"');
                 if (Uri.TryCreate(line, UriKind.Absolute, out var uri))
                 {
-                    if (!uri.IsFile || uri.IsUnc)
+                    if (!uri.IsFile)
                     {
                         missed?.Invoke();
                         continue;
@@ -146,7 +217,7 @@ public static class Library
                 try
                 {
                     var file = Path.GetFullPath(line, Path.GetDirectoryName(path)!);
-                    if (!file.StartsWith(@"\\") && IsAudio(file) && File.Exists(file))
+                    if (IsAudio(file) && Allowed(file) && File.Exists(file))
                         result.Add(file);
                     else
                         missed?.Invoke();

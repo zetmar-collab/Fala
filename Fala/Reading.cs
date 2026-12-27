@@ -31,22 +31,73 @@ public record Cue(double Time, string Text)
     {
         var path = Path.ChangeExtension(file, ".lrc");
         if (new FileInfo(path) is { Exists: true, Length: < 2000000 })
-            return Parse(File.ReadAllText(path));
+            return Parse(PlainText.Decode(File.ReadAllBytes(path)));
         using var tag = TagLib.File.Create(file);
         return string.IsNullOrWhiteSpace(tag.Tag.Lyrics) ? [] : Parse(tag.Tag.Lyrics);
     }
 }
-public record Episode(string Title, string Url)
+// What Fala remembers about a podcast episode, stored under its address.
+public class EpisodeInfo
+{
+    public string Title { get; set; } = "";
+    public string Feed { get; set; } = "";
+    public DateTime? Published
+    {
+        get; set;
+    }
+    public bool Finished
+    {
+        get; set;
+    }
+    public static string PathFor(string url)
+    {
+        var ext = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() : "";
+        return Path.Combine(Preferences.PodcastFolder, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url))) +
+            (Library.Audio.Contains(ext) ? ext : ".mp3"));
+    }
+}
+public enum EpisodeState
+{
+    New, Started, Finished
+}
+public record Episode(string Title, string Url, DateTime? Published = null, string Feed = "")
 {
     public override string ToString() => Title;
-    public static List<Episode> Parse(string xml)
+    const int Limit = 40_000_000;
+    static readonly XmlReaderSettings settings = new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = Limit };
+    public static List<Episode> Parse(string xml) => Parse(XmlReader.Create(new StringReader(xml), settings));
+    internal static async Task<List<Episode>> Fetch(HttpClient client, string url, CancellationToken ct)
     {
-        using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 3000000 });
-        return XDocument.Load(reader).Descendants().Where(x => x.Name.LocalName == "item").Select(x => new Episode(x.Element("title")?.Value ?? "RSS", x.Element("enclosure")?.Attribute("url")?.Value ?? "")).Where(x => Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.UserInfo == "").Take(500).ToList();
+        var data = await Network.Download(client, url, Limit, ct);
+        return await Task.Run(() => Parse(XmlReader.Create(data, settings)), ct);
+    }
+    static DateTime? Date(string? text)
+    {
+        // RFC 822 dates may end with a zone name instead of an offset.
+        text = Regex.Replace(text?.Trim() ?? "", @"\s(?:GMT|UTC|UT|Z)$", " +0000");
+        text = Regex.Replace(text, @"\s([ECMP])([SD])T$", m => " -0" + ("ECMP".IndexOf(m.Groups[1].Value) + 5 - (m.Groups[2].Value == "D" ? 1 : 0)) + "00");
+        return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) ? date.UtcDateTime : null;
+    }
+    static List<Episode> Parse(XmlReader source)
+    {
+        using var reader = source;
+        var document = XDocument.Load(reader);
+        var feed = document.Descendants("channel").FirstOrDefault()?.Element("title")?.Value.Trim() ?? "";
+        return document.Descendants().Where(x => x.Name.LocalName == "item").Select(x => new Episode(x.Element("title")?.Value ?? "RSS", x.Element("enclosure")?.Attribute("url")?.Value ?? "", Date(x.Element("pubDate")?.Value), feed)).Where(x => Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.UserInfo == "").Take(500).ToList();
     }
 }
 public partial class MainWindow
 {
+    string Explain(Exception e) => e switch
+    {
+        HttpRequestException { StatusCode: { } code } => L("Serwer odpowiedział kodem ", "The server answered with code ") + (int)code + ".",
+        XmlException => L("Pod tym adresem nie ma poprawnego kanału RSS.", "This address is not a valid RSS feed."),
+        OperationCanceledException => L("Serwer nie odpowiedział na czas.", "The server did not respond in time."),
+        InvalidDataException => L("Plik jest za duży lub uszkodzony.", "The file is too large or damaged."),
+        HttpRequestException => L("Nie można połączyć się z serwerem. Sprawdź adres i internet.", "Cannot reach the server. Check the address and your connection."),
+        IOException => L("Nie można zapisać lub pobrać pliku: ", "Cannot save or download the file: ") + e.Message,
+        _ => e.Message
+    };
     ListBox Rows() => new() { Foreground = Foreground, Background = Background, BorderThickness = new(0) };
     void Lyrics()
     {
@@ -101,19 +152,26 @@ public partial class MainWindow
     void Books()
     {
         var root = new DockPanel { Margin = new(20) };
-        var w = Dialog(L("Audiobooki", "Audiobooks"), 710, 550, root);
+        var w = Dialog(L("Audiobooki", "Audiobooks"), 760, 660, root);
         var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 5, 0, 9) };
-        var active = new CheckBox { Content = L("Zapamiętuj pozycję i zmień tempo", "Resume each file and adjust speed"), IsChecked = prefs.Books, Foreground = Foreground, VerticalAlignment = VerticalAlignment.Center };
+        var active = new CheckBox { Content = L("Kolejka to audiobook: pozycja i tempo", "Queue is an audiobook: position and tempo"), IsChecked = BookMode, IsEnabled = !BookMode || prefs.BookItems.Contains(current!.Location), Foreground = Foreground, VerticalAlignment = VerticalAlignment.Center };
         top.Children.Add(active);
-        var rate = new ComboBox { ItemsSource = new[] { .5, .75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3 }, SelectedItem = prefs.Speed, Width = 85, Padding = new(6), Margin = new(10, 0, 4, 0) };
+        var rate = new ComboBox { ItemsSource = new[] { .5, .75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3 }, SelectedItem = current == null ? prefs.Speed : prefs.BookOf(current.Location)?.Speed ?? prefs.Speed, Width = 85, Padding = new(6), Margin = new(10, 0, 4, 0) };
         BookPicker(root, w, rate);
         DockPanel.SetDock(top, Dock.Top);
         root.Children.Add(top);
         top.Children.Add(rate);
         Btn(top, "", L("Zastosuj", "Apply"), "×", () =>
         {
-            prefs.Books = active.IsChecked == true;
-            prefs.Speed = rate.SelectedItem is double r ? r : 1;
+            var speed = rate.SelectedItem is double r ? r : 1;
+            if (current != null && prefs.BookOf(current.Location) is BookInfo book)
+                book.Speed = speed;
+            else
+                prefs.Speed = speed;
+            if (active.IsEnabled && active.IsChecked == true)
+                prefs.BookItems.UnionWith(tracks.Select(x => x.Location));
+            else if (active.IsEnabled)
+                prefs.BookItems.ExceptWith(tracks.Select(x => x.Location));
             if (current != null)
                 SwitchOutput();
             RefreshUI();
@@ -154,7 +212,7 @@ public partial class MainWindow
     void Podcasts()
     {
         var root = new DockPanel { Margin = new(20) };
-        var w = Dialog(L("Podcasty", "Podcasts"), 780, 565, root);
+        var w = Dialog(L("Podcasty", "Podcasts"), 860, 640, root);
         var bar = Row(root);
         var feed = new ComboBox { IsEditable = true, Width = 390, Padding = new(7), DisplayMemberPath = nameof(Subscription.Title), ToolTip = "RSS • https://" };
         bar.Children.Add(feed);
@@ -173,8 +231,42 @@ public partial class MainWindow
         Reload();
         var bottom = Row(root, Dock.Bottom);
         var status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 0, 0), Text = "RSS" };
+        var tools = Row(root);
+        var show = new ComboBox { ItemsSource = new[] { L("Wszystkie", "All"), L("Nowe", "New"), L("Rozpoczęte", "In progress"), L("Przesłuchane", "Finished"), L("Pobrane", "Downloaded") }, SelectedIndex = 0, Width = 150, Padding = new(7) };
+        tools.Children.Add(show);
         var episodes = Rows();
         root.Children.Add(episodes);
+        List<Episode> loaded = [];
+        Episode? Chosen() => (episodes.SelectedItem as ListBoxItem)?.Tag as Episode;
+        void Show()
+        {
+            var keep = Chosen()?.Url;
+            // Downloaded episodes stay available without a connection.
+            var source = show.SelectedIndex == 4 ? prefs.Episodes.Select(x => new Episode(x.Value.Title, x.Key, x.Value.Published, x.Value.Feed)).OrderByDescending(x => x.Published) : loaded.AsEnumerable();
+            episodes.ItemsSource = source.Select(x => (Item: x, State: prefs.StateOf(x.Url), Path: EpisodeInfo.PathFor(x.Url))).Select(x => (x.Item, x.State, x.Path, Saved: File.Exists(x.Path)))
+                .Where(x => show.SelectedIndex switch { 1 => x.State == EpisodeState.New, 2 => x.State == EpisodeState.Started, 3 => x.State == EpisodeState.Finished, 4 => x.Saved, _ => true })
+                .Select(x => new ListBoxItem
+                {
+                    Tag = x.Item,
+                    Content = (x.State switch
+                    {
+                        EpisodeState.Finished => "✓  ",
+                        EpisodeState.Started => "◐  ",
+                        _ => "●  "
+                    }) + (x.Saved ? "↓  " : "") + (x.Item.Published is DateTime date ? date.ToLocalTime().ToString("yyyy-MM-dd") + "   " : "") + x.Item.Title +
+                        (x.State == EpisodeState.Started ? "   •   " + Track.Time(prefs.Positions.GetValueOrDefault(x.Path)) : ""),
+                    ToolTip = x.Item.Feed
+                }).ToList();
+            if (keep != null)
+                episodes.SelectedItem = episodes.Items.Cast<ListBoxItem>().FirstOrDefault(x => ((Episode)x.Tag).Url == keep);
+        }
+        string FeedOf(Episode ep) => ep.Feed.Length > 0 ? ep.Feed : (feed.SelectedItem as Subscription)?.Title ?? "Podcast";
+        void Name(string url, List<Episode> data)
+        {
+            if (data.FirstOrDefault()?.Feed is { Length: > 0 } title && prefs.FeedTitles.GetValueOrDefault(url, url) == url)
+                prefs.FeedTitles[url] = title;
+        }
+        show.SelectionChanged += (_, _) => Show();
         var stop = new CancellationTokenSource();
         var ct = stop.Token;
         w.Closed += (_, _) => stop.Cancel();
@@ -182,9 +274,14 @@ public partial class MainWindow
         void Busy(bool value)
         {
             busy = value;
-            bar.IsEnabled = opml.IsEnabled = bottom.IsEnabled = !value;
+            bar.IsEnabled = opml.IsEnabled = tools.IsEnabled = bottom.IsEnabled = !value;
         }
-        feed.SelectionChanged += (_, _) => episodes.ItemsSource = null;
+        void Forget()
+        {
+            loaded = [];
+            Show();
+        }
+        feed.SelectionChanged += (_, _) => Forget();
         Btn(opml, "\uE8E5", L("Importuj OPML", "Import OPML"), L("Dodaj kanały bez duplikatów", "Merge subscriptions without duplicates"), async () =>
         {
             var pick = new OpenFileDialog { Filter = "OPML / XML|*.opml;*.xml", Title = L("Importuj subskrypcje", "Import subscriptions") };
@@ -238,40 +335,103 @@ public partial class MainWindow
         opml.Children.Add(count);
         Btn(bar, "", L("Subskrybuj / odśwież", "Subscribe / refresh"), "RSS", async () =>
         {
-            if (busy || !ValidRadio(feed.Text))
+            if (busy)
                 return;
+            if (!ValidRadio(feed.Text.Trim()))
+            {
+                status.Text = L("Wpisz adres kanału zaczynający się od http:// lub https://.", "Enter a feed address starting with http:// or https://.");
+                return;
+            }
             Busy(true);
             status.Text = "…";
             var url = feed.Text.Trim();
             try
             {
-                var xml = await Network.Client.GetStringAsync(url, ct);
-                var data = Episode.Parse(xml);
+                var data = await Episode.Fetch(Network.Client, url, ct);
                 if (ct.IsCancellationRequested)
                     return;
-                if (Opml.Merge(prefs, [new Subscription(url, url)]) > 0)
-                    Reload(url);
-                episodes.ItemsSource = data;
+                Opml.Merge(prefs, [new Subscription(url, url)]);
+                Name(url, data);
+                Reload(url);
+                loaded = data;
+                Show();
                 status.Text = data.Count + " • RSS";
             }
-            catch (Exception e) { status.Text = e.GetType().Name; }
+            catch (Exception e) { Preferences.Log(e); status.Text = Explain(e); }
             finally { Busy(false); }
         });
-        Btn(bar, "", L("Usuń", "Remove"), "−", () => { prefs.Feeds.Remove(feed.Text); prefs.FeedTitles.Remove(feed.Text); Reload(); episodes.ItemsSource = null; });
-        Btn(bottom, "", L("Pobierz i odtwórz", "Download and play"), "▶", async () =>
+        Btn(bar, "", L("Usuń", "Remove"), "−", () => { prefs.Feeds.Remove(feed.Text); prefs.FeedTitles.Remove(feed.Text); Reload(); Forget(); });
+        Btn(tools, "\uE72C", L("Odśwież wszystkie", "Refresh all"), L("Najnowsze odcinki ze wszystkich kanałów", "Latest episodes from every feed"), async () =>
         {
-            if (busy || episodes.SelectedItem is not Episode ep)
+            if (busy || prefs.Feeds.Count == 0)
+                return;
+            Busy(true);
+            status.Text = "…";
+            var urls = prefs.Feeds.ToArray();
+            var all = new List<Episode>();
+            int failures = 0, done = 0;
+            using var slots = new SemaphoreSlim(4);
+            await Task.WhenAll(urls.Select(async url =>
+            {
+                try
+                {
+                    await slots.WaitAsync(ct);
+                    try
+                    {
+                        var data = await Episode.Fetch(Network.Client, url, ct);
+                        Name(url, data);
+                        all.AddRange(data.OrderByDescending(x => x.Published).Take(50));
+                    }
+                    finally { slots.Release(); }
+                }
+                catch (Exception e) { failures++; if (!ct.IsCancellationRequested) Preferences.Log(e); }
+                status.Text = $"{++done}/{urls.Length}";
+            }));
+            if (ct.IsCancellationRequested)
+                return;
+            Reload((feed.SelectedItem as Subscription)?.Url);
+            loaded = all.OrderByDescending(x => x.Published).Take(500).ToList();
+            Show();
+            status.Text = L("Odcinki: ", "Episodes: ") + loaded.Count + (failures > 0 ? L("  •  Kanały z błędem: ", "  •  Failed feeds: ") + failures : "");
+            Busy(false);
+        });
+        Btn(tools, "\uE73E", L("Przesłuchany / nowy", "Finished / new"), L("Zmień stan odcinka", "Change episode state"), () =>
+        {
+            if (Chosen() is not Episode ep)
+                return;
+            prefs.MarkEpisode(ep, FeedOf(ep), prefs.StateOf(ep.Url) != EpisodeState.Finished);
+            Show();
+        });
+        Btn(tools, "\uE74D", L("Usuń pobrany plik", "Delete download"), L("Postęp zostaje", "Progress is kept"), () =>
+        {
+            if (Chosen() is not Episode ep || EpisodeInfo.PathFor(ep.Url) is var path && !File.Exists(path))
+                return;
+            if (current?.Location == path)
+            {
+                status.Text = L("Najpierw zatrzymaj ten odcinek.", "Stop this episode first.");
+                return;
+            }
+            if (MessageBox.Show(w, L("Usunąć z dysku pobrany odcinek „", "Delete the downloaded episode “") + ep.Title + L("”?", "”?"), "Fala", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+            try
+            {
+                File.Delete(EpisodeInfo.PathFor(ep.Url));
+                Show();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { status.Text = Explain(e); }
+        });
+        async Task Download(bool play)
+        {
+            if (busy || Chosen() is not Episode ep)
                 return;
             Busy(true);
             status.Text = "…";
             string? tmp = null;
             try
             {
-                var ext = Path.GetExtension(new Uri(ep.Url).AbsolutePath).ToLowerInvariant();
-                if (!Library.Audio.Contains(ext))
-                    ext = ".mp3";
-                var dir = Directory.CreateDirectory(Path.Combine(Preferences.Home, "Podcasts"));
-                var path = Path.Combine(dir.FullName, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ep.Url))) + ext);
+                Directory.CreateDirectory(Preferences.PodcastFolder);
+                var path = EpisodeInfo.PathFor(ep.Url);
+                var info = prefs.Remember(ep, FeedOf(ep));
                 if (!File.Exists(path))
                 {
                     tmp = path + Guid.NewGuid() + ".part";
@@ -297,14 +457,23 @@ public partial class MainWindow
                     File.Move(tmp, path);
                 }
                 ct.ThrowIfCancellationRequested();
-                prefs.Books = true;
-                RefreshUI();
+                Changed();
+                if (!play)
+                {
+                    status.Text = L("Pobrano.", "Downloaded.");
+                    Show();
+                    return;
+                }
+                info.Finished = false;
                 w.Close();
                 await Import([path], true);
             }
-            catch (Exception e) { status.Text = e.GetType().Name; }
+            catch (Exception e) { Preferences.Log(e); status.Text = Explain(e); }
             finally { Busy(false); try { if (tmp != null && File.Exists(tmp)) File.Delete(tmp); } catch (Exception e) { Preferences.Log(e); } }
-        }, true);
+        }
+        Btn(bottom, "", L("Odtwórz", "Play"), L("Pobierz w razie potrzeby i odtwórz", "Download if needed and play"), async () => await Download(true), true);
+        Btn(bottom, "", L("Tylko pobierz", "Download only"), "↓", async () => await Download(false));
+        episodes.MouseDoubleClick += async (_, _) => await Download(true);
         bottom.Children.Add(status);
         w.ShowDialog();
     }
