@@ -181,8 +181,10 @@ public static class Library
             throw new InvalidDataException("Playlist > 16 MiB");
         // Opening a network path sends Windows credentials, so a playlist needs consent for each foreign server.
         var home = Server(path);
-        bool Allowed(string file) => Server(file) is not string host || host.Equals(home, StringComparison.OrdinalIgnoreCase) ||
-            host is not ("" or "?" or ".") && trusted?.Invoke(host) == true;
+        // Accept only X:\ and \\server\ forms; device paths such as \??\UNC\ could reach a server without asking.
+        bool Allowed(string file) => file.Length > 2 && char.IsAsciiLetter(file[0]) && file[1] == ':' && file[2] == '\\' ||
+            Server(file) is string host && host is not ("" or "?" or ".") &&
+            (host.Equals(home, StringComparison.OrdinalIgnoreCase) || trusted?.Invoke(host) == true);
         List<string> Parse(Encoding encoding)
         {
             var rawLines = File.ReadLines(path, encoding);

@@ -211,7 +211,7 @@ public partial class MainWindow
             await Load();
         });
         Btn(tools, "", L("Przywróć usunięte", "Restore removed"), L("Dodaj ponownie usunięte pliki z folderów", "Add removed files from the folders again"), async () => { await Catalog.QueueWrite(Catalog.Unhide); await Refresh(); });
-        Btn(tools, "\uE838", L("Pokaż w Eksploratorze", "Show in Explorer"), "Explorer", () => { if (list.IsVisible && list.SelectedItem is Entry x && System.IO.File.Exists(x.Path)) System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{x.Path}\"").Dispose(); });
+        Btn(tools, "\uE838", L("Pokaż w Eksploratorze", "Show in Explorer"), "Explorer", () => { if (list.IsVisible && list.SelectedItem is Entry x && System.IO.File.Exists(x.Path)) System.Diagnostics.Process.Start(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{x.Path}\"").Dispose(); });
         filter.SelectionChanged += (_, _) => { page = 0; Render(); };
         Btn(bar, "\uE8B7", L("Dodaj folder", "Add folder"), "+", async () => { var pick = new OpenFolderDialog(); if (pick.ShowDialog(w) == true) { if (!prefs.Folders.Contains(pick.FolderName)) prefs.Folders.Add(pick.FolderName); dirs.Items.Refresh(); dirs.SelectedItem = pick.FolderName; await Refresh(); } }, true);
         Btn(bar, "\uE72C", "", L("Odśwież", "Refresh"), async () => await Refresh());

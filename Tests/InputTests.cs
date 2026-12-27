@@ -101,6 +101,18 @@ public class InputTests
         Assert.Equal([remote], Library.Expand(@"\\localhost\" + list.Replace(':', '$')));
     }
 
+    [Theory, InlineData(@"\\?\"), InlineData(@"\\.\"), InlineData(@"\??\")]
+    public void Playlist_cannot_use_device_paths(string prefix)
+    {
+        using var home = new TestHome();
+        var file = home.Sample("a.mp3");
+        var list = home.File("device.m3u8");
+        File.WriteAllLines(list, [prefix + file, prefix + @"UNC\localhost\" + file.Replace(':', '$')]);
+        var asked = new List<string>();
+        Assert.Empty(Library.Expand(list, trusted: host => { asked.Add(host); return true; }));
+        Assert.Empty(asked);
+    }
+
     [Fact]
     public void Unread_track_never_replaces_known_tags()
     {

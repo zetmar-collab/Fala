@@ -27,6 +27,9 @@ Poprawki
 - Utwór liczy się jako odtworzony po 30 sekundach lub połowie nagrania. Czas uśpienia komputera nie jest wliczany.
 - Biblioteka otwiera się od razu z zapisanymi danymi i śledzi zmiany w folderach.
 - Historia tytułów radiowych i odcinków jest szyfrowana. Podpisana Fala przyjmuje tylko aktualizacje tego samego wydawcy.
+- Bezpieczeństwo: listy odtwarzania nie mogą łączyć się z serwerem sieciowym bez zgody przez nietypowe ścieżki `\??\`.
+
+Windows 10/11 x64. Wybierz Fala.exe lub instalator MSI. Pliki nie mają podpisu cyfrowego. Sumy kontrolne zawiera SHA256.txt. Przed aktualizacją zamknij odtwarzacz i skopiuj katalog %LOCALAPPDATA%\Fala, bo baza biblioteki dostaje dwie nowe tabele.
 
 # 3.1.0
 

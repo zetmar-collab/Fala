@@ -2,7 +2,7 @@
 
 Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korektorem, płynnymi przejściami i katalogiem Radio Browser. Interfejs po polsku i angielsku, z jasnym i ciemnym motywem.
 
-**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v3.1.0/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v3.1.0/Fala-3.1.0-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v3.1.0/SHA256.txt)
+**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v3.2.0/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v3.2.0/Fala-3.2.0-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v3.2.0/SHA256.txt)
 
 ![Fala – odtwarzacz i korektor](docs/screenshots/preview.png)
 
@@ -10,7 +10,7 @@ Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korekt
 
 ## Uruchamianie i aktualizacja
 
-Wybierz jeden sposób uruchamiania. Wersja przenośna to `dist/Fala.exe`. Instalator `dist/Fala-<wersja>-x64.msi` umieszcza aplikację w katalogu użytkownika i dodaje skrót w menu Start. Linki prowadzą do ostatniego wydania 3.1.0, wersję 3.2.0 zbudujesz ze źródeł. Obie wersje zawierają środowisko .NET i korzystają z tych samych ustawień. Wymagany jest Windows 10 lub 11 x64 z dostępnymi składnikami multimedialnymi i systemowym SQLite.
+Wybierz jeden sposób uruchamiania. Wersja przenośna to `dist/Fala.exe`. Instalator `dist/Fala-<wersja>-x64.msi` umieszcza aplikację w katalogu użytkownika i dodaje skrót w menu Start. Obie wersje zawierają środowisko .NET i korzystają z tych samych ustawień. Wymagany jest Windows 10 lub 11 x64 z dostępnymi składnikami multimedialnymi i systemowym SQLite.
 
 Przed aktualizacją zamknij Falę także w zasobniku. Uruchom nowszy pakiet MSI, aby zastąpić poprzednią instalację MSI. Wersję przenośną aktualizuje się przez podmianę EXE. W ⚙ możesz sprawdzić wydanie na GitHubie lub włączyć sprawdzanie przy starcie. Pobieranie MSI wymaga potwierdzenia. Program porównuje SHA-256 z metadanymi GitHuba i weryfikuje podpis w Windows. Przy braku zaufanego podpisu domyślnie odrzuca plik. Instalację uruchamiasz samodzielnie. Pliki nie mają podpisu cyfrowego. Sumy SHA-256 są w `dist/SHA256.txt`.
 
@@ -23,7 +23,7 @@ W ustawieniach ⚙ wybierz **Zarejestruj Falę w Windows**, a w systemowym oknie
 - **Półka audiobooków** pokazuje rozdział, czas i tempo każdej książki. Dwuklik wznawia. **Zdejmij z półki** usuwa postęp, ale nie pliki.
 - **Podcasty** oznaczają odcinki jako nowe ●, rozpoczęte ◐ i przesłuchane ✓. Strzałka ↓ oznacza pobrany plik. **Odśwież wszystkie** zbiera do 50 najnowszych odcinków z każdego kanału.
 - **Nagrywanie radia**. Podczas słuchania pojawia się przycisk nagrywania. Dane trafiają bez zmian do `Muzyka\Fala\nazwa stacji`. MP3 i AAC są dzielone według tytułów nadawanych przez stację, więc granice utworów są przybliżone. Ogg i HLS tworzą jeden plik. Nagranie kończy się przy pauzie, zmianie stacji, 4 GB lub gdy na dysku zostanie mniej niż 1 GB. Nagrywaj tylko na własny użytek i zgodnie z prawem.
-- **Statystyki** pokazują czas słuchania i najczęściej odtwarzane pozycje. Miesiąc i rok liczą się od wersji 3.2. Radio nie jest wliczane.
+- [Statystyki](docs/screenshots/Statistics.png) pokazują czas słuchania i najczęściej odtwarzane pozycje. Miesiąc i rok liczą się od wersji 3.2. Radio nie jest wliczane.
 - **Biblioteka** pozwala usuwać wpisy bez usuwania plików, przywracać je, znajdować możliwe duplikaty i pokazywać plik w Eksploratorze.
 
 ## Nowości w 3.1
