@@ -45,7 +45,7 @@ internal static class Network
             }
         };
         var c = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 3_000_000 };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/3.0.0");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/3.1.0");
         return c;
     }
     // Follow live MPEG-TS media playlists without handing remote URLs to a decoder.

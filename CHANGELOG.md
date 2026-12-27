@@ -1,3 +1,10 @@
+# 3.1.0
+
+- **Audiobooki**. Wybierz folder, a Fala odtworzy rozdziały razem z plikami w podfolderach, w kolejności 1, 2, 10. Wznów otwiera ostatni folder w zapamiętanym miejscu.
+- **Podcasty**. Importuj OPML dodaje kanały bez powtórzeń, także z zagnieżdżonych grup. Eksportuj OPML zapisuje subskrypcje w formacie OPML 2.0. Plik zawiera jawne adresy kanałów.
+
+Windows 10/11 x64. Wybierz Fala.exe lub instalator MSI. Pliki nie mają podpisu cyfrowego. Sumy kontrolne zawiera SHA256.txt.
+
 # 3.0.0
 
 - Radio wykrywa zamarznięty strumień i ponawia połączenie. Klawisze następny i poprzedni przełączają ulubione stacje. Dodano logo, historię stacji i tytułów ICY, dane bufora, zapasowe serwery katalogu i pamięć ostatniego wyszukiwania.

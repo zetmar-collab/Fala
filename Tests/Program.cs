@@ -23,6 +23,28 @@ class Program
         Check(bad.Volume == 12 && bad.English && bad.Gains.Length == 10 && bad.Profiles.Count == 0, "independent settings");
         Check(Fala.Cue.Parse("[00:02.30][00:01.00]Test").First().Time == 1, "LRC");
         Check(Episode.Parse("""<rss><channel><item><title>A</title><enclosure url="https://example.org/a.mp3"/></item></channel></rss>""").Single().Title == "A", "RSS");
+        var opml = Path.Combine(Preferences.Home, "podcasts.opml");
+        File.WriteAllText(opml, """<opml version="2.0"><body><outline text="Kultura"><outline xmlUrl="https://EXAMPLE.org/one"/><outline text="Żółć &amp; jazz" xmlUrl="https://example.org/two?a=1&amp;b=2"/><outline xmlUrl="https://example.org/two?a=1&amp;b=2"/><outline xmlUrl="file:///C:/test.xml"/></outline></body></opml>""");
+        var subs = new Preferences { Feeds = ["https://example.org/one"] };
+        Check(Opml.Merge(subs, Opml.Read(opml)) == 1 && subs.Feeds.Count == 2, "nested OPML, duplicates, URL schemes");
+        Check(Opml.Merge(subs, Opml.Read(opml)) == 0, "repeat import");
+        Opml.Write(opml, subs.Feeds.Select(url => new Subscription(url, subs.FeedTitles.GetValueOrDefault(url) ?? url)));
+        var exported = Opml.Read(opml);
+        Check(exported.Count == 2 && exported[1] == new Subscription("https://example.org/two?a=1&b=2", "Żółć & jazz"), "OPML roundtrip");
+        File.WriteAllText(opml, "<!DOCTYPE opml><opml><body/></opml>");
+        try
+        {
+            Opml.Read(opml);
+            Check(false, "unsafe OPML");
+        }
+        catch (System.Xml.XmlException) { Check(true, "OPML DTD rejected"); }
+        File.WriteAllText(opml, "<opml><body><outline xmlUrl='https://example.org/new'/>");
+        try
+        {
+            Opml.Merge(subs, Opml.Read(opml));
+            Check(false, "incomplete OPML");
+        }
+        catch (System.Xml.XmlException) { Check(subs.Feeds.Count == 2, "invalid OPML leaves feeds intact"); }
         var oldStation = System.Text.Json.JsonSerializer.Deserialize<Station>("""{"Name":"Mine","Url":"https://radio.example/live","Star":true}""");
         Check(oldStation.Star && oldStation.BrowserId == null, "legacy favorites");
         var sample = """{"name":"Muzyka","stationuuid":"97b1aec1-dad3-4551-8cc5-07965bbcb93f","url":"https://radio.example/a.pls","url_resolved":"https://radio.example/live","countrycode":"PL","codec":"MP3","lastcheckok":1,"hls":0,"bitrate":128}""";
@@ -255,6 +277,32 @@ class Program
         {
             try
             {
+                var bookDir = Directory.CreateDirectory(Path.Combine(Preferences.Home, "Book")).FullName;
+                Check(MainWindow.BookTracks(bookDir).Length == 0, "empty book folder");
+                var disc = Directory.CreateDirectory(Path.Combine(bookDir, "Disc 1")).FullName;
+                foreach (var number in new[] { 10, 1, 2 })
+                    File.Copy(p, Path.Combine(disc, $"{number}.mp3"));
+                File.WriteAllText(Path.Combine(disc, "notes.txt"), "");
+                var chapters = MainWindow.BookTracks(bookDir);
+                Check(chapters.Select(x => Path.GetFileName(x.Location)).SequenceEqual(new[] { "1.mp3", "2.mp3", "10.mp3" }), "recursive natural chapter order");
+                var prior = Preferences.Load();
+                var book = new MainWindow { ShowInTaskbar = false, Left = -8000, Top = -8000 };
+                book.Show();
+                ((Slider)book.FindName("Volume")).Value = 0;
+                await book.PlayBook(bookDir, chapters, 1);
+                var transport = (Panel)book.FindName("Transport");
+                ((Button)transport.Children[3]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(400);
+                ((Slider)book.FindName("Seek")).Value = 1.6;
+                book.Close();
+                var savedBook = Preferences.Load();
+                Check(savedBook.Books && savedBook.BookFiles[bookDir] == chapters[1].Location && savedBook.Positions[chapters[1].Location] > 1.4, "remember book chapter and time");
+                var again = new MainWindow { ShowInTaskbar = false, Left = -8000, Top = -8000 };
+                again.Show();
+                await again.PlayBook(bookDir, MainWindow.BookTracks(bookDir), 1);
+                Check(((ListBox)again.FindName("Queue")).SelectedIndex == 1 && ((Slider)again.FindName("Seek")).Value >= 1.4, "resume book folder");
+                again.Close();
+                prior.Save();
                 var bad = Path.Combine(Preferences.Home, "bad.wav");
                 File.WriteAllText(bad, "bad");
                 await win.Import(["absent.m3u", bad, p]);
@@ -420,9 +468,9 @@ class Program
                 }
                 finally
                 {
-                    restored.Close();
                     lifetime.Cancel();
-                    await serve;
+                    await serve.WaitAsync(TimeSpan.FromSeconds(5));
+                    restored.Close();
                 }
             }
             catch (Exception e) { Console.Error.WriteLine(e); Environment.ExitCode = 1; }

@@ -52,7 +52,7 @@ public partial class MainWindow
         try
         {
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 2_000_000 };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/3.0.0");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/3.1.0");
             using var doc = JsonDocument.Parse(await client.GetStringAsync("https://api.github.com/repos/zetmar-collab/Fala/releases/latest"));
             var release = doc.RootElement;
             var version = Version.Parse(release.GetProperty("tag_name").GetString()!.TrimStart('v'));

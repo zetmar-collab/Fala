@@ -44,7 +44,7 @@ public static class RadioBrowser
     };
     static RadioBrowser()
     {
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/3.0.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Fala/3.1.0");
     }
     sealed record Row(Guid stationuuid, string? name, string? url, string? url_resolved, string? codec, int hls,
         int lastcheckok, string? countrycode, string? tags, int bitrate, string? favicon);

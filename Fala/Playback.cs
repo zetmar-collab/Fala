@@ -61,6 +61,7 @@ public partial class MainWindow
     }
     void Release()
     {
+        RememberBook();
         if (prefs.Books && reader != null && current != null)
             prefs.Positions[current.Location] = Seek.Maximum - Seek.Value < 1 ? 0 : Seek.Value;
         radioBuffer = null;
@@ -237,7 +238,13 @@ public partial class MainWindow
         var next = history.Next(tracks, current, delta, shuffle, repeat, auto);
         if (next == null)
         {
+            var finished = current?.Location;
             Stop();
+            if (auto && finished != null && prefs.BookFiles.GetValueOrDefault(prefs.LastBookFolder) == finished)
+            {
+                prefs.BookFiles.Remove(prefs.LastBookFolder);
+                prefs.Positions[finished] = 0;
+            }
             Queue.SelectedIndex = 0;
             return;
         }

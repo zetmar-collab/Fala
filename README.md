@@ -1,8 +1,8 @@
-# Fala 3.0.0 dla Windows x64
+# Fala 3.1.0 dla Windows x64
 
 Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korektorem, płynnymi przejściami i katalogiem Radio Browser. Interfejs po polsku i angielsku, z jasnym i ciemnym motywem.
 
-**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v3.0.0/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v3.0.0/Fala-3.0.0-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v3.0.0/SHA256.txt)
+**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v3.1.0/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v3.1.0/Fala-3.1.0-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v3.1.0/SHA256.txt)
 
 ![Fala – odtwarzacz i korektor](docs/screenshots/preview.png)
 
@@ -10,13 +10,19 @@ Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korekt
 
 ## Uruchamianie i aktualizacja
 
-Wybierz jeden sposób uruchamiania. Wersja przenośna to `dist/Fala.exe`. Instalator `dist/Fala-3.0.0-x64.msi` umieszcza aplikację w katalogu użytkownika i dodaje skrót w menu Start. Obie wersje zawierają środowisko .NET i korzystają z tych samych ustawień. Wymagany jest Windows 10 lub 11 x64 z dostępnymi składnikami multimedialnymi i systemowym SQLite.
+Wybierz jeden sposób uruchamiania. Wersja przenośna to `dist/Fala.exe`. Instalator `dist/Fala-3.1.0-x64.msi` umieszcza aplikację w katalogu użytkownika i dodaje skrót w menu Start. Obie wersje zawierają środowisko .NET i korzystają z tych samych ustawień. Wymagany jest Windows 10 lub 11 x64 z dostępnymi składnikami multimedialnymi i systemowym SQLite.
 
 Przed aktualizacją zamknij Falę także w zasobniku. Uruchom nowszy pakiet MSI, aby zastąpić poprzednią instalację MSI. Wersję przenośną aktualizuje się przez podmianę EXE. W ⚙ możesz sprawdzić wydanie na GitHubie lub włączyć sprawdzanie przy starcie. Pobieranie MSI wymaga potwierdzenia. Program porównuje SHA-256 z metadanymi GitHuba i weryfikuje podpis w Windows. Przy braku zaufanego podpisu domyślnie odrzuca plik. Instalację uruchamiasz samodzielnie. Pliki nie mają podpisu cyfrowego. Sumy SHA-256 są w `dist/SHA256.txt`.
 
 W ustawieniach ⚙ wybierz **Zarejestruj Falę w Windows**, a w systemowym oknie aplikacji domyślnych wybierz rozszerzenia. Rejestracja dotyczy bieżącego użytkownika. Przed przeniesieniem programu, przejściem z wersji przenośnej na MSI lub odinstalowaniem wybierz inny domyślny odtwarzacz i użyj **Wyrejestruj Falę**. Po przeniesieniu zarejestruj ponownie.
 
-## Nowe funkcje w 3.0
+## Nowości w 3.1
+
+- [Audiobooki](docs/screenshots/Books.png) → **Wybierz folder audiobooka**. Po wybraniu niepustego folderu Fala zastępuje kolejkę rozdziałami, włącza tryb audiobooków i odtwarza je kolejno bez losowania i powtarzania. Uwzględnia podfoldery i kolejność liczbową nazw. **Wznów** otwiera ostatni folder. Po ponownym wybraniu innej książki wrócisz do zapamiętanego rozdziału i czasu.
+- [Podcasty](docs/screenshots/Podcasts.png) → **Importuj OPML**. Wybierz plik OPML lub XML. Program łączy subskrypcje z istniejącymi, pomija powtórzenia i wczytuje kanały z grup jako jedną listę. Wybierz kanał i kliknij **Subskrybuj / odśwież**, aby pobrać odcinki.
+- **Eksportuj OPML** zapisuje nazwy i adresy kanałów w OPML 2.0 bez pobranych nagrań. Adresy są jawne i mogą zawierać prywatne tokeny. Przechowuj plik w bezpiecznym miejscu.
+
+## Funkcje odtwarzacza
 
 - **Moje listy** (Ctrl+F) wyszukuje w kolejce. Wpisz nazwę i zapisz kolejkę albo reguły oparte na gatunku, ulubionych i liczbie odtworzeń. Reguły są przeliczane przy otwieraniu listy. Zaznacz pliki z Ctrl lub Shift, przeciągnij je albo użyj menu pod prawym przyciskiem, żeby ustawić następny utwór lub usunąć duplikaty.
 - **Teraz gram** (F11) wyświetla okładkę, tytuł, parametry toru audio i wizualizację. Ruch myszą przywraca przyciski. Esc zamyka okno.

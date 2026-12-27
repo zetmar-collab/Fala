@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
@@ -100,11 +101,14 @@ public partial class MainWindow
     void Books()
     {
         var root = new DockPanel { Margin = new(20) };
-        var w = Dialog(L("Audiobooki", "Audiobooks"), 675, 465, root);
-        var top = Row(root);
+        var w = Dialog(L("Audiobooki", "Audiobooks"), 710, 550, root);
+        var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 5, 0, 9) };
         var active = new CheckBox { Content = L("Zapamiętuj pozycję i zmień tempo", "Resume each file and adjust speed"), IsChecked = prefs.Books, Foreground = Foreground, VerticalAlignment = VerticalAlignment.Center };
         top.Children.Add(active);
         var rate = new ComboBox { ItemsSource = new[] { .5, .75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3 }, SelectedItem = prefs.Speed, Width = 85, Padding = new(6), Margin = new(10, 0, 4, 0) };
+        BookPicker(root, w, rate);
+        DockPanel.SetDock(top, Dock.Top);
+        root.Children.Add(top);
         top.Children.Add(rate);
         Btn(top, "", L("Zastosuj", "Apply"), "×", () =>
         {
@@ -150,10 +154,23 @@ public partial class MainWindow
     void Podcasts()
     {
         var root = new DockPanel { Margin = new(20) };
-        var w = Dialog(L("Podcasty", "Podcasts"), 740, 525, root);
+        var w = Dialog(L("Podcasty", "Podcasts"), 780, 565, root);
         var bar = Row(root);
-        var feed = new ComboBox { IsEditable = true, Width = 405, Padding = new(7), ItemsSource = prefs.Feeds, SelectedIndex = 0, ToolTip = "RSS • https://" };
+        var feed = new ComboBox { IsEditable = true, Width = 390, Padding = new(7), DisplayMemberPath = nameof(Subscription.Title), ToolTip = "RSS • https://" };
         bar.Children.Add(feed);
+        TextSearch.SetTextPath(feed, nameof(Subscription.Url));
+        var opml = Row(root);
+        var count = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) };
+        Subscription[] Subscriptions() => prefs.Feeds.Select(url => new Subscription(url, prefs.FeedTitles.GetValueOrDefault(url) ?? url)).ToArray();
+        void Reload(string? select = null)
+        {
+            var items = Subscriptions();
+            feed.ItemsSource = items;
+            feed.SelectedItem = items.FirstOrDefault(x => x.Url == select) ?? items.FirstOrDefault();
+            feed.Text = (feed.SelectedItem as Subscription)?.Url ?? "";
+            count.Text = L("Subskrypcje", "Subscriptions") + " • " + items.Length;
+        }
+        Reload();
         var bottom = Row(root, Dock.Bottom);
         var status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 0, 0), Text = "RSS" };
         var episodes = Rows();
@@ -162,35 +179,90 @@ public partial class MainWindow
         var ct = stop.Token;
         w.Closed += (_, _) => stop.Cancel();
         bool busy = false;
+        void Busy(bool value)
+        {
+            busy = value;
+            bar.IsEnabled = opml.IsEnabled = bottom.IsEnabled = !value;
+        }
+        feed.SelectionChanged += (_, _) => episodes.ItemsSource = null;
+        Btn(opml, "\uE8E5", L("Importuj OPML", "Import OPML"), L("Dodaj kanały bez duplikatów", "Merge subscriptions without duplicates"), async () =>
+        {
+            var pick = new OpenFileDialog { Filter = "OPML / XML|*.opml;*.xml", Title = L("Importuj subskrypcje", "Import subscriptions") };
+            if (pick.ShowDialog(w) != true)
+                return;
+            Busy(true);
+            try
+            {
+                var path = pick.FileName;
+                var incoming = await Task.Run(() => Opml.Read(path));
+                if (ct.IsCancellationRequested)
+                    return;
+                int added = Opml.Merge(prefs, incoming);
+                if (added > 0)
+                    Reload(prefs.Feeds[^added]);
+                status.Text = incoming.Count == 0 ? L("Brak kanałów HTTP/HTTPS.", "No HTTP/HTTPS feeds.") :
+                    L("Dodano ", "Added ") + added + L(" • Duplikaty ", " • Duplicates ") + (incoming.Count - added);
+            }
+            catch (Exception ex)
+            {
+                Preferences.Log(ex);
+                status.Text = L("Nie można odczytać pliku OPML.", "Cannot read OPML file.");
+            }
+            finally { Busy(false); }
+        });
+        Btn(opml, "\uE74E", L("Eksportuj OPML", "Export OPML"), "OPML 2.0", async () =>
+        {
+            if (prefs.Feeds.Count == 0)
+            {
+                status.Text = L("Brak subskrypcji do eksportu.", "No subscriptions to export.");
+                return;
+            }
+            var save = new SaveFileDialog { FileName = "Fala.opml", Filter = "OPML|*.opml", DefaultExt = ".opml" };
+            if (save.ShowDialog(w) != true)
+                return;
+            var items = Subscriptions();
+            if (items.Any(x => x.Url.Contains('?')) && MessageBox.Show(w,
+                L("Adresy w OPML są jawne i mogą zawierać prywatne tokeny. Zapisać?", "OPML contains plain URLs that may include private tokens. Save?"),
+                "Fala", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            Busy(true);
+            try
+            {
+                var path = save.FileName;
+                await Task.Run(() => Opml.Write(path, items));
+                status.Text = L("Zapisano plik OPML.", "OPML saved.");
+            }
+            catch (Exception ex) { Preferences.Log(ex); status.Text = L("Nie można zapisać OPML.", "Cannot save OPML."); }
+            finally { Busy(false); }
+        });
+        opml.Children.Add(count);
         Btn(bar, "", L("Subskrybuj / odśwież", "Subscribe / refresh"), "RSS", async () =>
         {
             if (busy || !ValidRadio(feed.Text))
                 return;
-            busy = true;
+            Busy(true);
             status.Text = "…";
             var url = feed.Text.Trim();
             try
             {
                 var xml = await Network.Client.GetStringAsync(url, ct);
                 var data = Episode.Parse(xml);
-                if (!prefs.Feeds.Contains(url))
-                {
-                    prefs.Feeds.Add(url);
-                    feed.Items.Refresh();
-                    feed.Text = url;
-                }
+                if (ct.IsCancellationRequested)
+                    return;
+                if (Opml.Merge(prefs, [new Subscription(url, url)]) > 0)
+                    Reload(url);
                 episodes.ItemsSource = data;
                 status.Text = data.Count + " • RSS";
             }
             catch (Exception e) { status.Text = e.GetType().Name; }
-            finally { busy = false; }
+            finally { Busy(false); }
         });
-        Btn(bar, "", L("Usuń", "Remove"), "−", () => { prefs.Feeds.Remove(feed.Text); feed.Items.Refresh(); episodes.ItemsSource = null; });
+        Btn(bar, "", L("Usuń", "Remove"), "−", () => { prefs.Feeds.Remove(feed.Text); prefs.FeedTitles.Remove(feed.Text); Reload(); episodes.ItemsSource = null; });
         Btn(bottom, "", L("Pobierz i odtwórz", "Download and play"), "▶", async () =>
         {
             if (busy || episodes.SelectedItem is not Episode ep)
                 return;
-            busy = true;
+            Busy(true);
             status.Text = "…";
             string? tmp = null;
             try
@@ -231,7 +303,7 @@ public partial class MainWindow
                 await Import([path], true);
             }
             catch (Exception e) { status.Text = e.GetType().Name; }
-            finally { busy = false; try { if (tmp != null && File.Exists(tmp)) File.Delete(tmp); } catch (Exception e) { Preferences.Log(e); } }
+            finally { Busy(false); try { if (tmp != null && File.Exists(tmp)) File.Delete(tmp); } catch (Exception e) { Preferences.Log(e); } }
         }, true);
         bottom.Children.Add(status);
         w.ShowDialog();

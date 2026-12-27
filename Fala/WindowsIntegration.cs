@@ -89,6 +89,9 @@ public class Preferences
     public Dictionary<string, string[]> Lists { get; set; } = [];
     public Dictionary<string, Rule> Rules { get; set; } = [];
     public Dictionary<string, List<double>> Marks { get; set; } = [];
+    public string LastBookFolder { get; set; } = "";
+    public Dictionary<string, string> BookFiles { get; set; } = [];
+    public Dictionary<string, string> FeedTitles { get; set; } = [];
     public List<string> Feeds { get; set; } = [];
     public Dictionary<string, double> Positions { get; set; } = []; public string Device { get; set; } = ""; public int Target
     {
@@ -135,6 +138,7 @@ public class Preferences
         p.Profiles = p.Profiles.Where(x => Valid(x.Value)).ToDictionary();
         p.Recent.RemoveAll(x => x?.Name == null || string.IsNullOrEmpty(x.Url));
         p.Stations.RemoveAll(x => x?.Name == null || string.IsNullOrEmpty(x.Url));
+        p.Feeds.RemoveAll(string.IsNullOrWhiteSpace);
         p.Folders.RemoveAll(string.IsNullOrWhiteSpace);
         p.Lists = p.Lists.Where(x => x.Value != null).ToDictionary(x => x.Key, x => x.Value.Where(v => !string.IsNullOrWhiteSpace(v)).ToArray());
         p.Rules = p.Rules.Where(x => x.Value != null).ToDictionary();
@@ -163,7 +167,7 @@ public class Preferences
         }
         return new();
     }
-    static readonly string[] PrivateFields = ["Stations", "Recent", "Feeds"];
+    static readonly string[] PrivateFields = ["Stations", "Recent", "Feeds", "FeedTitles"];
     public void Save()
     {
         Directory.CreateDirectory(Home);

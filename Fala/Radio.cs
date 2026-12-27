@@ -269,7 +269,7 @@ public partial class MainWindow
             }
             using var request = new HttpRequestMessage(HttpMethod.Get, s.Url);
             request.Headers.TryAddWithoutValidation("Icy-MetaData", "1");
-            request.Headers.UserAgent.ParseAdd("Fala/3.0.0");
+            request.Headers.UserAgent.ParseAdd("Fala/3.1.0");
             using var reply = await (s.BrowserId == null ? http : Network.Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             reply.EnsureSuccessStatusCode();
             int interval = 0;
