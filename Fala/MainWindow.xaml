@@ -1,17 +1,17 @@
 <Window x:Class="Fala.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:f="clr-namespace:Fala" Title="Fala" Width="1030" Height="820" MinWidth="895" MinHeight="705" WindowStartupLocation="CenterScreen" Background="{DynamicResource BG}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="14" AllowDrop="True" UseLayoutRounding="True">
+ xmlns:f="clr-namespace:Fala" Title="Fala" Width="1030" Height="820" MinWidth="895" MinHeight="745" WindowStartupLocation="CenterScreen" Background="{DynamicResource BG}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="14" AllowDrop="True" UseLayoutRounding="True">
  <Window.Resources>
   <Style TargetType="Button">
    <Setter Property="Background" Value="{DynamicResource Soft}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-   <Setter Property="Padding" Value="13,9"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/>
+   <Setter Property="Padding" Value="13,9"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value=".72"/></Trigger>
+    <Border x:Name="b" BorderThickness="1" BorderBrush="Transparent" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+    <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value=".72"/></Trigger>
     <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value=".5"/></Trigger></ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="Slider">
-   <Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/>
+   <Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
     <Grid Background="Transparent" MinWidth="22" MinHeight="20">
      <Grid.Resources><Style TargetType="RepeatButton"><Setter Property="Height" Value="4"/><Setter Property="Focusable" Value="False"/><Style.Triggers><DataTrigger Binding="{Binding Orientation,RelativeSource={RelativeSource AncestorType=Slider}}" Value="Vertical"><Setter Property="Height" Value="Auto"/><Setter Property="Width" Value="4"/></DataTrigger></Style.Triggers></Style></Grid.Resources><Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}">
@@ -34,13 +34,15 @@
   </Style>
  </Window.Resources>
  <Grid Margin="24,0,24,22">
-  <Grid.RowDefinitions><RowDefinition Height="78"/><RowDefinition/><RowDefinition Height="16"/><RowDefinition Height="210"/></Grid.RowDefinitions>
-  <DockPanel VerticalAlignment="Center">
+  <Grid.RowDefinitions><RowDefinition Height="116"/><RowDefinition/><RowDefinition Height="16"/><RowDefinition Height="210"/></Grid.RowDefinitions>
+  <StackPanel VerticalAlignment="Center"><DockPanel>
    <Path Fill="{DynamicResource Mint}" VerticalAlignment="Center" Data="M0,11h5v12h-5Z M8,4h5v26h-5Z M16,0h5v34h-5Z M24,7h5v20h-5Z M32,12h5v10h-5Z"/>
    <TextBlock Text="Fala" FontWeight="Bold" FontSize="27" VerticalAlignment="Center" Margin="10,0,28,2"/>
    <StackPanel Name="Actions" Orientation="Horizontal"/>
    <StackPanel Name="Prefs" Orientation="Horizontal" HorizontalAlignment="Right"/>
   </DockPanel>
+    <StackPanel Name="Features" Orientation="Horizontal" Margin="0,9,0,0"/>
+  </StackPanel>
   <Grid Grid.Row="1">
    <Grid.ColumnDefinitions><ColumnDefinition Width="46*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="54*"/></Grid.ColumnDefinitions>
    <Border Style="{StaticResource Card}">
@@ -63,7 +65,7 @@
      <Grid DockPanel.Dock="Top"><TextBlock Name="QueueLabel" FontWeight="SemiBold" FontSize="20" VerticalAlignment="Center"/><StackPanel Name="QueueTools" HorizontalAlignment="Right" Orientation="Horizontal"/></Grid>
      <TextBlock Name="CountLabel" DockPanel.Dock="Top" Foreground="{DynamicResource Muted}" Margin="0,2,0,15"/>
      <Grid>
-      <ListBox Name="Queue" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox Name="Queue" SelectionMode="Extended" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
        <ListBox.ItemTemplate><DataTemplate><DockPanel>
         <TextBlock DockPanel.Dock="Right" Text="{Binding Length}" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
         <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8D6;" VerticalAlignment="Center" Margin="0,0,16,0" FontSize="18"/>
@@ -92,6 +94,3 @@
   </Border>
  </Grid>
 </Window>
-
-
-

@@ -5,7 +5,7 @@
   </Grid.RowDefinitions>
   <Grid>
    <StackPanel x:Name="Tabs" Orientation="Horizontal"/>
-   <TextBlock x:Name="Credit" Text="Radio Browser  /  MP3" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+   <TextBlock x:Name="Credit" Text="Radio Browser" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
   </Grid>
   <Grid Grid.Row="1" x:Name="Filters" Margin="3,20,3,6">
    <Grid.ColumnDefinitions><ColumnDefinition Width="1.3*"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -30,7 +30,7 @@
     <TextBox x:Name="ManualName" Padding="8" MaxLength="150"/>
    </StackPanel>
    <StackPanel Grid.Column="1">
-    <TextBlock Text="URL   ·   HTTP / HTTPS   ·   MP3" Margin="0,0,0,6" Foreground="{DynamicResource Muted}"/>
+    <TextBlock Text="URL   ·   HTTP / HTTPS" Margin="0,0,0,6" Foreground="{DynamicResource Muted}"/>
     <TextBox x:Name="Url" Padding="8" MaxLength="4096"/>
    </StackPanel>
   </Grid>

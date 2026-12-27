@@ -14,7 +14,8 @@ public class Sleeve : FrameworkElement
         var center = new Point(209, 110);
         d.DrawEllipse(new LinearGradientBrush(new GradientStopCollection{
             new(C("080B11"),0),new(C("353845"),.28),new(C("0A0B11"),.49),new(C("252832"),.72),new(C("080A10"),1)}, 35), new Pen(B("414552"), 1), center, 104, 104);
-        for (int i = 38; i < 104; i += 3) d.DrawEllipse(null, new Pen(B("55000000"), 1), center, i, i);
+        for (int i = 38; i < 104; i += 3)
+            d.DrawEllipse(null, new Pen(B("55000000"), 1), center, i, i);
         d.DrawEllipse(B("FE996C"), null, center, 34, 34);
         d.DrawEllipse(null, new Pen(B("B44738"), 1), center, 27, 27);
         d.DrawEllipse(B("171623"), null, center, 5, 5);
@@ -65,6 +66,8 @@ public class Sleeve : FrameworkElement
             }
             d.Pop();
         }
-        d.Pop(); d.Pop(); d.Pop();
+        d.Pop();
+        d.Pop();
+        d.Pop();
     }
 }

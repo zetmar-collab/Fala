@@ -1,3 +1,14 @@
+# 3.0.0
+
+- Radio wykrywa zamarznięty strumień i ponawia połączenie. Klawisze następny i poprzedni przełączają ulubione stacje. Dodano logo, historię stacji i tytułów ICY, dane bufora, zapasowe serwery katalogu i pamięć ostatniego wyszukiwania.
+- Nowe widoki Moje listy, Teraz gram, Tekst, Audiobooki, Podcasty i Wyjście. Obsługa wielu zaznaczeń, porządkowania kolejki i list z regułami.
+- Wybór wyjścia WASAPI, ReplayGain i adaptacyjne wyrównanie poziomu. Opcjonalne FFmpeg i FFprobe rozszerzają obsługę plików, radia oraz rozdziałów.
+- Biblioteka rozpoznaje przeniesione pliki po rozmiarze i dacie, zachowuje historię i pozwala wskazać brakujący plik. Zapisy statystyk działają w tle.
+- Poprawiono przywracanie pauzy po błędzie pliku, zapamiętywanie ścieżek offline, obsługę czasu powyżej doby, edycję tagów, obsługę klawiatury, losowanie i zużycie pamięci wizualizatora.
+- Odzyskiwanie ustawień, szyfrowane kopie chronione hasłem, ochrona zapisanych adresów przez Windows oraz sprawdzanie wydań i sum SHA-256.
+
+Windows 10/11 x64. Wybierz Fala.exe lub instalator MSI. Pliki nie mają podpisu cyfrowego. Przed aktualizacją zamknij odtwarzacz i skopiuj katalog %LOCALAPPDATA%\Fala. FFmpeg i FFprobe są opcjonalne i nie wchodzą w skład wydania.
+
 # 2.1.1
 
 - Po pauzie lub klawiszu Stop radio zachowuje stację. Play otwiera bieżącą transmisję. W razie zerwania połączenia Fala ponawia odbiór do trzech razy.

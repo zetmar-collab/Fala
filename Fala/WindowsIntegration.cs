@@ -1,4 +1,7 @@
 using Microsoft.Win32;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.IO;
@@ -15,53 +18,169 @@ public class Preferences
     {
         try
         {
-            Directory.CreateDirectory(Home); var path = Path.Combine(Home, "errors.log");
-            if (new FileInfo(path) is { Exists: true, Length: > 1000000 }) File.Move(path, path + ".old", true);
-            File.AppendAllText(path, $"{DateTime.Now:s} {e.GetType().Name} {e.Message}\n");
+            Directory.CreateDirectory(Home);
+            var path = Path.Combine(Home, "errors.log");
+            if (new FileInfo(path) is { Exists: true, Length: > 1000000 })
+                File.Move(path, path + ".old", true);
+            File.AppendAllText(path, $"{DateTime.Now:s} {e.GetType().Name}\n");
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
-    public List<Station> Stations { get; set; } = [];
+    public List<Station> Recent { get; set; } = []; public List<string> Air { get; set; } = []; public List<Station> Stations { get; set; } = [];
     public List<string> Folders { get; set; } = [];
     public string[] Paths { get; set; } = [];
     public int Index { get; set; } = -1;
-    public double Position { get; set; }
-    public bool Shuffle { get; set; }
-    public bool Repeat { get; set; }
+    public double Position
+    {
+        get; set;
+    }
+    public bool Shuffle
+    {
+        get; set;
+    }
+    public bool Repeat
+    {
+        get; set;
+    }
     public bool Restore { get; set; } = true;
-    public bool WasPlaying { get; set; }
-    public bool AutoResume { get; set; }
-    public bool Tray { get; set; }
+    public bool WasPlaying
+    {
+        get; set;
+    }
+    public bool AutoResume
+    {
+        get; set;
+    }
+    public bool Tray
+    {
+        get; set;
+    }
     public bool Pin { get; set; } = true;
     public bool Fade { get; set; } = true;
-    public int Crossfade { get; set; }
+    public int Crossfade
+    {
+        get; set;
+    }
     public bool Continuous { get; set; } = true;
     public bool Compensate { get; set; } = true;
     public bool Limiter { get; set; } = true;
-    public int Balance { get; set; }
-    public int Preamp { get; set; }
+    public int Balance
+    {
+        get; set;
+    }
+    public int Preamp
+    {
+        get; set;
+    }
     public Dictionary<string, float[]> Profiles { get; set; } = new();
-    public bool English { get; set; }
-    public bool Light { get; set; }
-    public int Volume { get; set; } = 70;
+    public bool Updates
+    {
+        get; set;
+    }
+    public bool English
+    {
+        get; set;
+    }
+    public bool Light
+    {
+        get; set;
+    }
+    public Dictionary<string, string[]> Lists { get; set; } = [];
+    public Dictionary<string, Rule> Rules { get; set; } = [];
+    public Dictionary<string, List<double>> Marks { get; set; } = [];
+    public List<string> Feeds { get; set; } = [];
+    public Dictionary<string, double> Positions { get; set; } = []; public string Device { get; set; } = ""; public int Target
+    {
+        get; set;
+    }
+    public bool Books
+    {
+        get; set;
+    }
+    public double Speed { get; set; } = 1; public int Volume { get; set; } = 70;
     public float[] Gains { get; set; } = new float[10];
+
+    static bool Valid(float[]? g) => g is { Length: 10 } && g.All(x => Math.Abs(x) <= 12);
+    static bool recovered;
+    public static Preferences Parse(string json)
+    {
+        var node = JsonNode.Parse(json) as JsonObject ?? throw new JsonException();
+        foreach (var name in PrivateFields)
+            if (node[name] is JsonValue value && value.TryGetValue<string>(out var encrypted) && encrypted.StartsWith("dpapi:"))
+            {
+                try
+                {
+                    node[name] = JsonNode.Parse(ProtectedData.Unprotect(Convert.FromBase64String(encrypted[6..]), null, DataProtectionScope.CurrentUser));
+                }
+                catch (Exception e) { Log(e); node.Remove(name); }
+            }
+        using var doc = JsonDocument.Parse(node.ToJsonString());
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            throw new JsonException();
+        var p = new Preferences();
+        foreach (var prop in typeof(Preferences).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+        {
+            if (!doc.RootElement.TryGetProperty(prop.Name, out var v))
+                continue;
+            try
+            {
+                if (v.Deserialize(prop.PropertyType) is object item)
+                    prop.SetValue(p, item);
+            }
+            catch (JsonException ex) { Log(ex); }
+        }
+        if (!Valid(p.Gains))
+            p.Gains = new float[10];
+        p.Profiles = p.Profiles.Where(x => Valid(x.Value)).ToDictionary();
+        p.Recent.RemoveAll(x => x?.Name == null || string.IsNullOrEmpty(x.Url));
+        p.Stations.RemoveAll(x => x?.Name == null || string.IsNullOrEmpty(x.Url));
+        p.Folders.RemoveAll(string.IsNullOrWhiteSpace);
+        p.Lists = p.Lists.Where(x => x.Value != null).ToDictionary(x => x.Key, x => x.Value.Where(v => !string.IsNullOrWhiteSpace(v)).ToArray());
+        p.Rules = p.Rules.Where(x => x.Value != null).ToDictionary();
+        p.Marks = p.Marks.Where(x => x.Value != null).ToDictionary();
+        p.Speed = Math.Clamp(p.Speed, .5, 3);
+        if (p.Target is < -30 or > -10)
+            p.Target = 0;
+        p.Position = Math.Clamp(p.Position, 0, 1e8);
+        p.Crossfade = Math.Clamp(p.Crossfade, 0, 15);
+        p.Volume = Math.Clamp(p.Volume, 0, 100);
+        p.Preamp = Math.Clamp(p.Preamp, -12, 12);
+        p.Balance = Math.Clamp(p.Balance, -100, 100);
+        return p;
+    }
     public static Preferences Load()
     {
-        try
+        recovered = false;
+        foreach (var path in new[] { FileName, FileName + ".bak" })
         {
-            var p = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName));
-            if (p?.Gains is { Length: 10 } && p.Gains.All(v => Math.Abs(v) <= 12)) { p.Stations ??= []; p.Folders ??= []; p.Profiles ??= new(); p.Crossfade = Math.Clamp(p.Crossfade, 0, 15); p.Balance = Math.Clamp(p.Balance, -100, 100); p.Preamp = Math.Clamp(p.Preamp, -12, 12); p.Volume = Math.Clamp(p.Volume, 0, 100); return p; }
+            try
+            {
+                if (File.Exists(path))
+                    return Parse(File.ReadAllText(path));
+            }
+            catch (Exception e) { Log(e); recovered = true; }
         }
-        catch { }
         return new();
     }
+    static readonly string[] PrivateFields = ["Stations", "Recent", "Feeds"];
     public void Save()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-        string tmp = FileName + Guid.NewGuid();
-        File.WriteAllText(tmp, JsonSerializer.Serialize(this));
-        File.Move(tmp, FileName, true);
+        Directory.CreateDirectory(Home);
+        var tmp = FileName + Guid.NewGuid();
+        try
+        {
+            var data = JsonSerializer.SerializeToNode(this)!.AsObject();
+            foreach (var name in PrivateFields)
+                data[name] = "dpapi:" + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(data[name]!.ToJsonString()), null, DataProtectionScope.CurrentUser));
+            File.WriteAllText(tmp, data.ToJsonString());
+            if (File.Exists(FileName))
+                File.Replace(tmp, FileName, recovered ? FileName + ".damaged" : FileName + ".bak");
+            else
+                File.Move(tmp, FileName);
+            recovered = false;
+        }
+        finally { if (File.Exists(tmp)) File.Delete(tmp); }
     }
 }
 
@@ -90,13 +209,16 @@ public static class Integration
             string exe = "\"" + Environment.ProcessPath + "\"";
             using var k = root.CreateSubKey(prog);
             k.SetValue("", "Fala");
-            using (var icon = k.CreateSubKey("DefaultIcon")) icon.SetValue("", exe + ",0");
-            using (var cmd = k.CreateSubKey(@"shell\open\command")) cmd.SetValue("", exe + " \"%1\"");
+            using (var icon = k.CreateSubKey("DefaultIcon"))
+                icon.SetValue("", exe + ",0");
+            using (var cmd = k.CreateSubKey(@"shell\open\command"))
+                cmd.SetValue("", exe + " \"%1\"");
             using var cap = root.CreateSubKey(Caps);
             cap.SetValue("ApplicationName", "Fala");
             cap.SetValue("ApplicationDescription", "Fala • Odtwarzacz muzyczny / Music player");
             using var assoc = cap.CreateSubKey("FileAssociations");
-            foreach (string ext in Library.Audio.Concat(Library.Lists)) assoc.SetValue(ext, ProgId);
+            foreach (string ext in Library.Audio.Concat(Library.Lists))
+                assoc.SetValue(ext, ProgId);
             apps.SetValue("Fala", Caps);
         }
         SHChangeNotify(0x08000000, 0, 0, 0);
@@ -109,21 +231,16 @@ public static class Integration
         var source = HwndSource.FromHwnd(handle);
         nint Hook(nint h, int msg, nint id, nint param, ref bool handled)
         {
-            if (msg == 0x312 && id >= 176 && id <= 179) { handled = true; onKey((int)id); }
+            if (msg == 0x312 && id >= 176 && id <= 179)
+            {
+                handled = true;
+                onKey((int)id);
+            }
             return 0;
         }
         source.AddHook(Hook);
         var bound = Enumerable.Range(176, 4).Where(i => RegisterHotKey(handle, i, 0x4000, (uint)i)).ToArray();
-        Missing = Enumerable.Range(176, 4).Except(bound).ToArray(); return () => { foreach (var key in bound) UnregisterHotKey(handle, key); source.RemoveHook(Hook); };
+        Missing = Enumerable.Range(176, 4).Except(bound).ToArray();
+        return () => { foreach (var key in bound) UnregisterHotKey(handle, key); source.RemoveHook(Hook); };
     }
 }
-
-
-
-
-
-
-
-
-
-

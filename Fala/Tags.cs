@@ -7,33 +7,44 @@ namespace Fala;
 
 public record Tags(string Title, string Artist, string Album, string Genre, uint Year, string? Artwork)
 {
-    public void Write(string path, bool backup)
+    public void Write(string path, bool backup, DateTime? expected = null, long? size = null)
     {
-        if (!Library.Audio.Contains(Path.GetExtension(path).ToLowerInvariant())) throw new InvalidDataException("Audio");
+        if (!Library.Audio.Contains(Path.GetExtension(path).ToLowerInvariant()))
+            throw new InvalidDataException("Audio");
         var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         var tmp = Path.Combine(directory, Guid.NewGuid() + Path.GetExtension(path));
         var original = File.GetLastWriteTimeUtc(path);
+        if (expected.HasValue && (expected != original || size != null && new FileInfo(path).Length != size))
+            throw new IOException("File changed");
         File.Copy(path, tmp);
         try
         {
             using (var f = TagLib.File.Create(tmp))
             {
                 var tag = f.Tag;
-                tag.Title = Title; tag.Performers = Artist.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); tag.Album = Album;
-                tag.Genres = Genre.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); tag.Year = Year;
+                tag.Title = Title;
+                tag.Performers = Artist.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                tag.Album = Album;
+                tag.Genres = Genre.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                tag.Year = Year;
                 if (Artwork != null)
                 {
-                    if (new FileInfo(Artwork).Length > 24000000) throw new InvalidDataException("24 MB");
+                    if (new FileInfo(Artwork).Length > 24000000)
+                        throw new InvalidDataException("24 MB");
                     using var stream = File.OpenRead(Artwork);
                     var frame = BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-                    if (!Track.ValidSize(frame.PixelWidth, frame.PixelHeight)) throw new InvalidDataException("Cover");
+                    if (!Track.ValidSize(frame.PixelWidth, frame.PixelHeight))
+                        throw new InvalidDataException("Cover");
                     var pic = new TagLib.Picture(Artwork) { Type = TagLib.PictureType.FrontCover };
                     tag.Pictures = [pic, .. tag.Pictures.Where(x => x.Type != TagLib.PictureType.FrontCover)];
                 }
                 f.Save();
             }
-            using (var verify = TagLib.File.Create(tmp)) if (verify.Properties.Duration <= TimeSpan.Zero) throw new InvalidDataException("Audio");
-            if (original != File.GetLastWriteTimeUtc(path)) throw new IOException("File changed");
+            using (var verify = TagLib.File.Create(tmp))
+                if (verify.Properties.Duration <= TimeSpan.Zero)
+                    throw new InvalidDataException("Audio");
+            if (original != File.GetLastWriteTimeUtc(path))
+                throw new IOException("File changed");
             File.Replace(tmp, path, backup ? path + "." + DateTime.Now.ToString("yyyyMMdd-HHmmssfff") + ".bak" : null);
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
@@ -43,40 +54,76 @@ public partial class MainWindow
 {
     void EditTags()
     {
-        if (Queue.SelectedItem is not Track track) { Error(L("Zaznacz utwór.", "Select a track.")); return; }
+        if (Queue.SelectedItem is not Track track)
+        {
+            Error(L("Zaznacz utwór.", "Select a track."));
+            return;
+        }
         var p = track.Location;
         try
         {
+            var initial = new FileInfo(p);
+            var timestamp = initial.LastWriteTimeUtc;
+            var length = initial.Length;
             var root = new DockPanel { Margin = new(20) };
             var w = Dialog(L("Edytor tagów", "Tag editor"), 555, 535, root);
             TextBox Field(string caption, string value)
             {
-                var row = Row(root); row.Children.Add(new TextBlock { Text = caption, Width = 125, VerticalAlignment = VerticalAlignment.Center });
-                var box = Input(value); box.Width = 328; row.Children.Add(box); return box;
+                var row = Row(root);
+                row.Children.Add(new TextBlock { Text = caption, Width = 125, VerticalAlignment = VerticalAlignment.Center });
+                var box = Input(value);
+                box.Width = 328;
+                row.Children.Add(box);
+                return box;
             }
             TextBox title, artist, album, genre, year;
             using (var file = TagLib.File.Create(p))
             {
                 var tag = file.Tag;
-                title = Field(L("Tytuł", "Title"), tag.Title ?? ""); artist = Field(L("Wykonawca", "Artist"), tag.JoinedPerformers ?? ""); album = Field("Album", tag.Album ?? "");
-                genre = Field(L("Gatunek", "Genre"), tag.JoinedGenres ?? ""); year = Field(L("Rok", "Year"), tag.Year.ToString());
+                title = Field(L("Tytuł", "Title"), tag.Title ?? "");
+                artist = Field(L("Wykonawca", "Artist"), tag.JoinedPerformers ?? "");
+                album = Field("Album", tag.Album ?? "");
+                genre = Field(L("Gatunek", "Genre"), tag.JoinedGenres ?? "");
+                year = Field(L("Rok", "Year"), tag.Year.ToString());
             }
             string? cover = null;
-            var bar = Row(root); var label = new TextBlock { MaxWidth = 235, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            Btn(bar, "\uEB9F", L("Wybierz okładkę", "Choose cover"), "JPG / PNG", () => { var d = new OpenFileDialog { Filter = "PNG, JPEG|*.jpg;*.jpeg;*.png" }; if (d.ShowDialog(w) == true) { cover = d.FileName; label.Text = Path.GetFileName(cover); } }); bar.Children.Add(label);
-            var copy = new CheckBox { IsChecked = true, Content = L("Zachowaj kopię oryginału (.bak)", "Keep original backup (.bak)"), Foreground = Foreground }; Row(root).Children.Add(copy);
+            var bar = Row(root);
+            var label = new TextBlock { MaxWidth = 235, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            Btn(bar, "\uEB9F", L("Wybierz okładkę", "Choose cover"), "JPG / PNG", () => { var d = new OpenFileDialog { Filter = "PNG, JPEG|*.jpg;*.jpeg;*.png" }; if (d.ShowDialog(w) == true) { cover = d.FileName; label.Text = Path.GetFileName(cover); } });
+            bar.Children.Add(label);
+            var copy = new CheckBox { IsChecked = true, Content = L("Zachowaj kopię oryginału (.bak)", "Keep original backup (.bak)"), Foreground = Foreground };
+            Row(root).Children.Add(copy);
             Btn(Row(root), "\uE74E", L("Zapisz w pliku", "Save to file"), "TagLib", () =>
             {
-                if (!uint.TryParse(year.Text == "" ? "0" : year.Text, out var y) || y > 9999) { Error(L("Sprawdź rok.", "Check the year.")); return; }
-                var now = current; bool resume = Playing; double pos = Seek.Value;
+                if (!uint.TryParse(year.Text == "" ? "0" : year.Text, out var y) || y > 9999)
+                {
+                    Error(L("Sprawdź rok.", "Check the year."));
+                    return;
+                }
+                var now = current;
+                bool resume = Playing;
+                double pos = Seek.Value;
                 bool reopen = now?.Location == p;
-                if (reopen) Stop(); else if (scheduled?.Location == p) { scheduled = null; plan++; stream?.Prepare(null, 0); }
+                if (reopen)
+                    Stop();
+                else if (scheduled?.Location == p)
+                {
+                    scheduled = null;
+                    plan++;
+                    stream?.Prepare(null, 0);
+                }
                 try
                 {
-                    new Tags(title.Text, artist.Text, album.Text, genre.Text, y, cover).Write(p, copy.IsChecked == true);
-                    foreach (var t in tracks.Where(x => x.Location == p)) { t.Read(); t.Notify(); }
-                    Catalog.Store([track]); w.Close();
+                    new Tags(title.Text, artist.Text, album.Text, genre.Text, y, cover).Write(p, copy.IsChecked == true, timestamp, length);
+                    foreach (var t in tracks.Where(x => x.Location == p))
+                    {
+                        t.Read();
+                        t.Notify();
+                    }
+                    _ = Catalog.QueueWrite(() => Catalog.Store([track]));
+                    w.Close();
                 }
+                catch (IOException ex) when (ex.Message == "File changed") { w.Close(); if (MessageBox.Show(this, L("Plik zmienił się. Wczytać aktualne tagi?", "File changed. Reload tags?"), "Fala", MessageBoxButton.YesNo) == MessageBoxResult.Yes) Dispatcher.InvokeAsync(EditTags); }
                 catch (Exception ex) { Error(ex.Message); }
                 finally { if (reopen) Start(now!, resume, pos); else PrepareNext(); }
             }, true);

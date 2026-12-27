@@ -1,8 +1,8 @@
-# Fala 2.1.1 dla Windows x64
+# Fala 3.0.0 dla Windows x64
 
 Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korektorem, płynnymi przejściami i katalogiem Radio Browser. Interfejs po polsku i angielsku, z jasnym i ciemnym motywem.
 
-**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v2.1.1/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v2.1.1/Fala-2.1.1-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v2.1.1/SHA256.txt)
+**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v3.0.0/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v3.0.0/Fala-3.0.0-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v3.0.0/SHA256.txt)
 
 ![Fala – odtwarzacz i korektor](docs/screenshots/preview.png)
 
@@ -10,11 +10,23 @@ Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korekt
 
 ## Uruchamianie i aktualizacja
 
-Wybierz jeden sposób uruchamiania. Wersja przenośna to `dist/Fala.exe`. Instalator `dist/Fala-2.1.1-x64.msi` umieszcza aplikację w katalogu użytkownika i dodaje skrót w menu Start. Obie wersje zawierają środowisko .NET i korzystają z tych samych ustawień. Wymagany jest Windows 10 lub 11 x64 z dostępnymi składnikami multimedialnymi i systemowym SQLite.
+Wybierz jeden sposób uruchamiania. Wersja przenośna to `dist/Fala.exe`. Instalator `dist/Fala-3.0.0-x64.msi` umieszcza aplikację w katalogu użytkownika i dodaje skrót w menu Start. Obie wersje zawierają środowisko .NET i korzystają z tych samych ustawień. Wymagany jest Windows 10 lub 11 x64 z dostępnymi składnikami multimedialnymi i systemowym SQLite.
 
-Przed aktualizacją zamknij Falę także w zasobniku. Uruchom nowszy pakiet MSI, aby zastąpić poprzednią instalację MSI. Wersję przenośną aktualizuje się przez podmianę EXE. Program nie pobiera aktualizacji. Pliki nie mają podpisu cyfrowego. Sumy SHA-256 są w `dist/SHA256.txt`.
+Przed aktualizacją zamknij Falę także w zasobniku. Uruchom nowszy pakiet MSI, aby zastąpić poprzednią instalację MSI. Wersję przenośną aktualizuje się przez podmianę EXE. W ⚙ możesz sprawdzić wydanie na GitHubie lub włączyć sprawdzanie przy starcie. Pobieranie MSI wymaga potwierdzenia. Program porównuje SHA-256 z metadanymi GitHuba i weryfikuje podpis w Windows. Przy braku zaufanego podpisu domyślnie odrzuca plik. Instalację uruchamiasz samodzielnie. Pliki nie mają podpisu cyfrowego. Sumy SHA-256 są w `dist/SHA256.txt`.
 
 W ustawieniach ⚙ wybierz **Zarejestruj Falę w Windows**, a w systemowym oknie aplikacji domyślnych wybierz rozszerzenia. Rejestracja dotyczy bieżącego użytkownika. Przed przeniesieniem programu, przejściem z wersji przenośnej na MSI lub odinstalowaniem wybierz inny domyślny odtwarzacz i użyj **Wyrejestruj Falę**. Po przeniesieniu zarejestruj ponownie.
+
+## Nowe funkcje w 3.0
+
+- **Moje listy** (Ctrl+F) wyszukuje w kolejce. Wpisz nazwę i zapisz kolejkę albo reguły oparte na gatunku, ulubionych i liczbie odtworzeń. Reguły są przeliczane przy otwieraniu listy. Zaznacz pliki z Ctrl lub Shift, przeciągnij je albo użyj menu pod prawym przyciskiem, żeby ustawić następny utwór lub usunąć duplikaty.
+- **Teraz gram** (F11) wyświetla okładkę, tytuł, parametry toru audio i wizualizację. Ruch myszą przywraca przyciski. Esc zamyka okno.
+- **Tekst** otwiera plik LRC o tej samej nazwie co utwór lub tekst z tagu. Dwuklik w zsynchronizowany wiersz przewija nagranie.
+- **Audiobooki** zapisują pozycję osobno dla każdego pliku. Zaznacz opcję, wybierz tempo i kliknij Zastosuj. Zmiana tempa od 0,5 do 3× zmienia też wysokość dźwięku. Tryb wyłącza przenikanie. Dwuklik wybiera zakładkę lub rozdział.
+- **Podcasty** przyjmują adres kanału RSS z elementami enclosure. Wybierz odcinek i kliknij Pobierz i odtwórz. Fala włącza tryb audiobooków i przechowuje odcinki do 512 MiB każdy w podkatalogu Podcasts. Pobieraj materiały, do których masz prawa.
+- **Wyjście** pozwala wybrać urządzenie WASAPI lub ustawienie domyślne. W razie problemu aplikacja może przejść na WaveOut. Wyrównanie poziomu używa ReplayGain utworu lub szacuje głośność z okien 400 ms. Jest to przybliżony poziom LUFS. Funkcja jest domyślnie wyłączona.
+- **Biblioteka** sortuje albumy według wykonawcy albumu, płyty i numeru utworu. Gdy w skanowanych folderach wykryje jednoznaczną zgodność rozmiaru i czasu zmiany z brakującym wpisem, przenosi historię. Ten mechanizm nie porównuje zawartości. W filtrze Brakujące użyj Wskaż plik, by poprawić ścieżkę ręcznie.
+- **Kopia danych** w ⚙ obejmuje ustawienia, kolejkę, profile, stacje, zakładki, subskrypcje, listy i dane biblioteki. Nie zawiera plików multimedialnych. Zachowaj hasło do pliku .fala. Przywracaj wyłącznie własne kopie. Przed zastąpieniem danych program tworzy kopię undo w katalogu Fali z tym samym hasłem. Następnie otwórz program ponownie.
+- **Opcjonalne dekodery**. Umieść zaufane ffmpeg.exe i ffprobe.exe obok Fala.exe lub w PATH, a następnie uruchom Falę ponownie. Dodatkowe formaty obejmują Ogg Vorbis, Opus, APE, ALAC, M4B, radio AAC/AAC+, Ogg, Opus i nieszyfrowane HLS z segmentami MPEG-TS. Obsługa zależy od kompilacji FFmpeg. W przypadku ręcznych adresów HLS użyj końcówki .m3u8. Kontenery fMP4 i szyfrowane HLS nie są obsługiwane.
 
 ## Odtwarzanie
 
@@ -33,13 +45,13 @@ Przeciągnij pliki, folder lub listę do okna. Pierwszy dostępny utwór odtwarz
 
 **Ołówek** w kolejce otwiera edytor tagów. Wybierz utwór i zmień tytuł, wykonawcę, album, gatunek, rok lub okładkę PNG/JPEG. Wielu wykonawców i gatunki oddziel średnikiem. Zapis zmienia plik źródłowy. Domyślnie pozostaje kopia .bak obok oryginału. Możliwość zapisu zależy od formatu i uprawnień.
 
-**Sterowanie radiem** — Spacja i klawisz Play/Pause wstrzymują radio. Po pauzie lub multimedialnym Stop klawisz Play łączy się z tą samą stacją na żywo. Esc w głównym oknie kończy sesję radiową. Po przerwaniu strumienia Fala podejmuje do trzech prób ponownego połączenia.
+**Sterowanie radiem** — Spacja i klawisz Play/Pause wstrzymują radio. Po pauzie lub multimedialnym Stop klawisz Play łączy się z tą samą stacją na żywo. Esc w głównym oknie kończy sesję radiową. Po przerwaniu strumienia Fala podejmuje do trzech prób ponownego połączenia. Brak danych MP3 przez 8 s również uruchamia ponawianie. Fala może spróbować innego adresu stacji o tej samej nazwie i kraju. Next i Previous przełączają ulubione. Ostatnie zawiera do 40 stacji, a ICY do 200 tytułów.
 
-**Radio → Radio Browser** pobiera stacje z [Radio Browser](https://www.radio-browser.info/). Domyślnie pokazuje popularne stacje z Polski. Wybierz inny kraj lub Wszystkie kraje, wpisz nazwę i ewentualnie tag, np. jazz. Kliknij Szukaj lub naciśnij Enter. Strzałki zmieniają strony po maksymalnie 50 stacji. Fala pokazuje strumienie MP3 bez HLS oznaczone jako działające w bazie. Dostępność może się zmieniać.
+**Radio → Radio Browser** pobiera stacje z [Radio Browser](https://www.radio-browser.info/). Domyślnie pokazuje popularne stacje z Polski. Wybierz inny kraj lub Wszystkie kraje, wpisz nazwę i ewentualnie tag, np. jazz. Kliknij Szukaj lub naciśnij Enter. Strzałki zmieniają strony po maksymalnie 50 stacji. Fala dobiera formaty do dostępnych dekoderów i prosi o stacje oznaczone jako działające. Przy awarii serwera sprawdza inne serwery, a potem ostatni wynik identycznego zapytania. Dostępność może się zmieniać.
 
 Dwuklik albo Słuchaj uruchamia stację. Zapisz dodaje ją do Moich stacji. Ulubione dodaje gwiazdkę i zapisuje stację lokalnie. Ponowne kliknięcie usuwa gwiazdkę. Adresy zapisanych stacji działają niezależnie od dostępności katalogu. Filtry wyszukiwania trafiają do API Radio Browser, odtwarzanie łączy się bezpośrednio z nadawcą.
 
-**Radio → Moje stacje** przyjmuje bezpośredni adres strumienia MP3 przez HTTP lub HTTPS. Wpisz nazwę i adres, wybierz Zapisz lub Słuchaj. Gwiazdka oznacza ulubioną stację. Tytuł nagrania wymaga metadanych ICY od nadawcy. Adresy stacji są zapisywane lokalnie, unikaj prywatnych adresów z tokenami. Odtwarzanie korzysta z połączenia z wybraną stacją. Listy HLS i strony HTML nie są obsługiwane.
+**Radio → Moje stacje** przyjmuje bezpośredni adres strumienia przez HTTP lub HTTPS. Wpisz nazwę i adres, wybierz Zapisz lub Słuchaj. Gwiazdka oznacza ulubioną stację. Tytuł nagrania wymaga metadanych ICY od nadawcy. Adresy w Moich stacjach, historii oraz subskrypcjach są chronione przez Windows DPAPI dla bieżącego konta. Starsze kopie ustawień mogą zawierać jawne adresy. Ręczne adresy mogą prowadzić do sieci lokalnej. Połączenia ze stacjami z katalogu, ich logo i kanałami RSS są ograniczone do adresów publicznych. Logo pochodzi z serwera wskazanego przez stację.
 
 ## Dźwięk
 
@@ -60,7 +72,7 @@ Klawisze multimedialne Play/Pause, Stop, Next i Previous działają także w tle
 
 ## Dane i budowanie
 
-Katalog `%LOCALAPPDATA%\Fala` zawiera ustawienia i ścieżki sesji w settings.json, bazę library.db oraz opcjonalny dziennik errors.log. Dane pozostają po odinstalowaniu. Przed powrotem do 1.0 zrób kopię tego katalogu, bo starszy program nie zna nowych ustawień.
+Katalog `%LOCALAPPDATA%\Fala` zawiera ustawienia i ścieżki sesji w settings.json, bazę library.db oraz opcjonalny dziennik errors.log. Dane pozostają po odinstalowaniu. Przed powrotem do starszej wersji zrób kopię tego katalogu, bo starszy program nie zna nowych ustawień.
 
 W PowerShell z .NET 10 SDK uruchom w katalogu projektu
 
@@ -71,7 +83,7 @@ dotnet format Fala --verify-no-changes
 .\Publish.ps1
 ```
 
-Skrypt pobiera lokalne narzędzie WiX 5.0.2, jeśli go brakuje. Kolejne wersje MSI wymagają podniesienia wersji w Fala.csproj i zachowania UpgradeCode. Testy korzystają z osobnego katalogu tymczasowego, urządzenia audio przy zerowej głośności i serwera HTTP na pętli zwrotnej. Podglądy okien powstają w katalogu projektu.
+Opcjonalna zmienna FALA_SIGN_THUMBPRINT wskazuje certyfikat podpisywania w magazynie bieżącego użytkownika. Skrypt pobiera lokalne narzędzie WiX 5.0.2, jeśli go brakuje. Kolejne wersje MSI wymagają podniesienia wersji w Fala.csproj i zachowania UpgradeCode. Testy korzystają z osobnego katalogu tymczasowego, urządzenia audio przy zerowej głośności i serwera HTTP na pętli zwrotnej. Podglądy okien powstają w katalogu projektu.
 
 Silnik audio znajduje się w AudioEngine.cs, sterowanie w Playback.cs i PlayOrder.cs, odczyt metadanych i list w Music.cs. Catalog.cs odpowiada za bazę SQLite. Funkcje pulpitu, radia i edycji mają osobne moduły Shell, WindowsIntegration, Radio i Tags.
 

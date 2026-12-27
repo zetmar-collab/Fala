@@ -25,10 +25,13 @@ public partial class App : Application
                 JsonSerializer.Serialize(c, files);
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Fala"); }
-            Shutdown(); return;
+            Shutdown();
+            return;
         }
         var w = new MainWindow();
-        MainWindow = w; ShutdownMode = ShutdownMode.OnMainWindowClose; w.Show();
+        MainWindow = w;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        w.Show();
         _ = Listen(w, stop.Token);
     }
     async Task Listen(MainWindow w, CancellationToken cancel)
@@ -42,13 +45,23 @@ public partial class App : Application
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
                 timeout.CancelAfter(5000);
                 var paths = await JsonSerializer.DeserializeAsync<string[]>(pipe, cancellationToken: timeout.Token);
-                if (paths != null) { w.RestoreWindow(); if (paths.Length > 0) _ = w.Import(paths, true); }
+                if (paths != null)
+                {
+                    w.RestoreWindow();
+                    if (paths.Length > 0)
+                        _ = w.Import(paths, true);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { Preferences.Log(ex); await Task.Delay(300); }
         }
     }
-    protected override void OnExit(ExitEventArgs e) { stop.Cancel(); mutex?.Dispose(); base.OnExit(e); }
+    protected override void OnExit(ExitEventArgs e)
+    {
+        stop.Cancel();
+        mutex?.Dispose();
+        base.OnExit(e);
+    }
 }
 
 

@@ -4,26 +4,54 @@ public sealed class PlayOrder
 {
     readonly HashSet<Track> played = [];
     readonly Stack<Track> back = [];
-    public void Clear() { played.Clear(); back.Clear(); }
+    readonly List<Track> pool = []; IList<Track>? source; int size; public void Clear()
+    {
+        source = null;
+        pool.Clear();
+        played.Clear();
+        back.Clear();
+    }
     public Track? Next(IList<Track> items, Track? now, int delta, bool random, bool repeat, bool auto)
     {
-        if (items.Count == 0) return null;
-        if (now == null) return delta < 0 ? items[^1] : items[0];
+        if (items.Count == 0)
+            return null;
+        if (now == null)
+            return delta < 0 ? items[^1] : items[0];
         if (random && items.Count > 1)
         {
-            if (delta < 0 && back.TryPop(out var previous)) { played.Remove(previous); return previous; }
+            if (source != items || size != items.Count)
+            {
+                Clear();
+                source = items;
+                size = items.Count;
+                pool.AddRange(items);
+                Random.Shared.Shuffle(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(pool));
+            }
+            if (delta < 0 && back.TryPop(out var previous))
+            {
+                if (played.Remove(previous))
+                    pool.Add(previous);
+                return previous;
+            }
             if (delta > 0)
             {
                 played.Add(now);
-                var pool = items.Where(t => !played.Contains(t)).ToArray();
-                if (pool.Length == 0)
+                while (pool.Count > 0 && played.Contains(pool[^1]))
+                    pool.RemoveAt(pool.Count - 1);
+                if (pool.Count == 0)
                 {
-                    if (auto && !repeat) { Clear(); return null; }
-                    Clear(); played.Add(now); pool = items.Where(t => t != now).ToArray();
+                    if (auto && !repeat)
+                    {
+                        Clear();
+                        return null;
+                    }
+                    Clear();
+                    return Next(items, now, delta, random, repeat, auto);
                 }
-                if (back.Count >= items.Count * 2) back.Clear();
+                if (back.Count >= items.Count * 2)
+                    back.Clear();
                 back.Push(now);
-                return pool[Random.Shared.Next(pool.Length)];
+                return pool[^1];
             }
         }
         int i = items.IndexOf(now) + delta;
