@@ -20,6 +20,7 @@ public partial class MainWindow
                 {
                     player.Init(input);
                     activeDevice = selected.ID;
+                    ApplyDeviceProfile(activeDevice);
                     return player;
                 }
                 catch { player.Dispose(); throw; }
@@ -105,6 +106,7 @@ public partial class MainWindow
                     Add(d.ID, d.FriendlyName);
         }
         catch (Exception e) { Preferences.Log(e); }
+        Option(outs, L("Zapisz profil bieżącego wyjścia", "Save profile for current output"), SaveDeviceProfile);
         var norm = new MenuItem { Header = L("Wyrównanie głośności", "Normalization") + " • ReplayGain" };
         menu.Items.Add(norm);
         foreach (var n in new[] { 0, -23, -18, -16, -14 })

@@ -49,6 +49,10 @@ public class EpisodeInfo
     {
         get; set;
     }
+    public DateTime? FinishedAt
+    {
+        get; set;
+    }
     public static string PathFor(string url)
     {
         var ext = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() : "";
@@ -83,7 +87,7 @@ public record Episode(string Title, string Url, DateTime? Published = null, stri
         using var reader = source;
         var document = XDocument.Load(reader);
         var feed = document.Descendants("channel").FirstOrDefault()?.Element("title")?.Value.Trim() ?? "";
-        return document.Descendants().Where(x => x.Name.LocalName == "item").Select(x => new Episode(x.Element("title")?.Value ?? "RSS", x.Element("enclosure")?.Attribute("url")?.Value ?? "", Date(x.Element("pubDate")?.Value), feed)).Where(x => Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.UserInfo == "").Take(500).ToList();
+        return document.Descendants().Where(x => x.Name.LocalName == "item").Select(x => new Episode(x.Element("title")?.Value ?? "RSS", x.Element("enclosure")?.Attribute("url")?.Value ?? "", Date(x.Element("pubDate")?.Value), feed)).Where(x => Uri.TryCreate(x.Url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.UserInfo == "").OrderByDescending(x => x.Published).Take(500).ToList();
     }
 }
 public partial class MainWindow
@@ -237,26 +241,32 @@ public partial class MainWindow
         var episodes = Rows();
         root.Children.Add(episodes);
         List<Episode> loaded = [];
+        int page = 0;
+        const int pageSize = 100;
+        var pageLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new(6) };
         Episode? Chosen() => (episodes.SelectedItem as ListBoxItem)?.Tag as Episode;
         void Show()
         {
             var keep = Chosen()?.Url;
             // Downloaded episodes stay available without a connection.
             var source = show.SelectedIndex == 4 ? prefs.Episodes.Select(x => new Episode(x.Value.Title, x.Key, x.Value.Published, x.Value.Feed)).OrderByDescending(x => x.Published) : loaded.AsEnumerable();
-            episodes.ItemsSource = source.Select(x => (Item: x, State: prefs.StateOf(x.Url), Path: EpisodeInfo.PathFor(x.Url))).Select(x => (x.Item, x.State, x.Path, Saved: File.Exists(x.Path)))
-                .Where(x => show.SelectedIndex switch { 1 => x.State == EpisodeState.New, 2 => x.State == EpisodeState.Started, 3 => x.State == EpisodeState.Finished, 4 => x.Saved, _ => true })
-                .Select(x => new ListBoxItem
+            var filtered = source.Select(x => (Item: x, State: prefs.StateOf(x.Url), Path: EpisodeInfo.PathFor(x.Url))).Select(x => (x.Item, x.State, x.Path, Saved: File.Exists(x.Path)))
+                .Where(x => show.SelectedIndex switch { 1 => x.State == EpisodeState.New, 2 => x.State == EpisodeState.Started, 3 => x.State == EpisodeState.Finished, 4 => x.Saved, _ => true }).ToList();
+            int lastPage = Math.Max(0, (filtered.Count - 1) / pageSize);
+            page = Math.Clamp(page, 0, lastPage);
+            pageLabel.Text = $"{page + 1}/{lastPage + 1}";
+            episodes.ItemsSource = filtered.Skip(page * pageSize).Take(pageSize).Select(x => new ListBoxItem
+            {
+                Tag = x.Item,
+                Content = (x.State switch
                 {
-                    Tag = x.Item,
-                    Content = (x.State switch
-                    {
-                        EpisodeState.Finished => "✓  ",
-                        EpisodeState.Started => "◐  ",
-                        _ => "●  "
-                    }) + (x.Saved ? "↓  " : "") + (x.Item.Published is DateTime date ? date.ToLocalTime().ToString("yyyy-MM-dd") + "   " : "") + x.Item.Title +
+                    EpisodeState.Finished => "✓  ",
+                    EpisodeState.Started => "◐  ",
+                    _ => "●  "
+                }) + (x.Saved ? "↓  " : "") + (x.Item.Published is DateTime date ? date.ToLocalTime().ToString("yyyy-MM-dd") + "   " : "") + x.Item.Title +
                         (x.State == EpisodeState.Started ? "   •   " + Track.Time(prefs.Positions.GetValueOrDefault(x.Path)) : ""),
-                    ToolTip = x.Item.Feed
-                }).ToList();
+                ToolTip = x.Item.Feed
+            }).ToList();
             if (keep != null)
                 episodes.SelectedItem = episodes.Items.Cast<ListBoxItem>().FirstOrDefault(x => ((Episode)x.Tag).Url == keep);
         }
@@ -266,7 +276,10 @@ public partial class MainWindow
             if (data.FirstOrDefault()?.Feed is { Length: > 0 } title && prefs.FeedTitles.GetValueOrDefault(url, url) == url)
                 prefs.FeedTitles[url] = title;
         }
-        show.SelectionChanged += (_, _) => Show();
+        Btn(tools, "", "‹", L("Poprzednia strona", "Previous page"), () => { page--; Show(); });
+        tools.Children.Add(pageLabel);
+        Btn(tools, "", "›", L("Następna strona", "Next page"), () => { page++; Show(); });
+        show.SelectionChanged += (_, _) => { page = 0; Show(); };
         var stop = new CancellationTokenSource();
         var ct = stop.Token;
         w.Closed += (_, _) => stop.Cancel();
@@ -279,6 +292,7 @@ public partial class MainWindow
         void Forget()
         {
             loaded = [];
+            page = 0;
             Show();
         }
         feed.SelectionChanged += (_, _) => Forget();
@@ -390,7 +404,7 @@ public partial class MainWindow
             if (ct.IsCancellationRequested)
                 return;
             Reload((feed.SelectedItem as Subscription)?.Url);
-            loaded = all.OrderByDescending(x => x.Published).Take(500).ToList();
+            loaded = all.DistinctBy(x => x.Url).OrderByDescending(x => x.Published).ToList();
             Show();
             status.Text = L("Odcinki: ", "Episodes: ") + loaded.Count + (failures > 0 ? L("  •  Kanały z błędem: ", "  •  Failed feeds: ") + failures : "");
             Busy(false);
@@ -435,26 +449,7 @@ public partial class MainWindow
                 if (!File.Exists(path))
                 {
                     tmp = path + Guid.NewGuid() + ".part";
-                    using var response = await Network.Client.GetAsync(ep.Url, HttpCompletionOption.ResponseHeadersRead, ct);
-                    response.EnsureSuccessStatusCode();
-                    using (var file = File.Create(tmp))
-                    {
-                        using var data = await response.Content.ReadAsStreamAsync(ct);
-                        var b = new byte[65536];
-                        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                        while (true)
-                        {
-                            idle.CancelAfter(30000);
-                            int n = await data.ReadAsync(b, idle.Token);
-                            if (n == 0)
-                                break;
-                            if (file.Length + n > 536870912)
-                                throw new IOException("512 MiB");
-                            await file.WriteAsync(b.AsMemory(0, n), ct);
-                            status.Text = $"{file.Length / 1048576d:F1} MiB";
-                        }
-                    }
-                    File.Move(tmp, path);
+                    await FetchEpisodeFile(ep, path, tmp, ct, n => status.Text = $"{n / 1048576d:F1} MiB");
                 }
                 ct.ThrowIfCancellationRequested();
                 Changed();
@@ -465,6 +460,7 @@ public partial class MainWindow
                     return;
                 }
                 info.Finished = false;
+                info.FinishedAt = null;
                 w.Close();
                 await Import([path], true);
             }

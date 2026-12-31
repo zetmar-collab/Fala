@@ -93,6 +93,29 @@ public partial class MainWindow
             var label = new TextBlock { MaxWidth = 235, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             Btn(bar, "\uEB9F", L("Wybierz okładkę", "Choose cover"), "JPG / PNG", () => { var d = new OpenFileDialog { Filter = "PNG, JPEG|*.jpg;*.jpeg;*.png" }; if (d.ShowDialog(w) == true) { cover = d.FileName; label.Text = Path.GetFileName(cover); } });
             bar.Children.Add(label);
+            Btn(Row(root), "", L("Uzupełnij z plików", "Suggest from files"), "", async () =>
+            {
+                try
+                {
+                    var suggestion = await Task.Run(() => SuggestTags(p));
+                    if (!w.IsVisible)
+                        return;
+                    if (title.Text.Length == 0)
+                        title.Text = suggestion.Title;
+                    if (artist.Text.Length == 0)
+                        artist.Text = suggestion.Artist;
+                    if (album.Text.Length == 0)
+                        album.Text = suggestion.Album;
+                    if (year.Text == "0" && suggestion.Year > 0)
+                        year.Text = suggestion.Year.ToString();
+                    if (cover == null && suggestion.Artwork is { } art)
+                    {
+                        cover = art;
+                        label.Text = Path.GetFileName(art);
+                    }
+                }
+                catch (Exception ex) { Error(ex.Message); }
+            });
             var copy = new CheckBox { IsChecked = true, Content = L("Zachowaj kopię oryginału (.bak)", "Keep original backup (.bak)"), Foreground = Foreground };
             Row(root).Children.Add(copy);
             Btn(Row(root), "\uE74E", L("Zapisz w pliku", "Save to file"), "TagLib", async () =>
@@ -131,7 +154,7 @@ public partial class MainWindow
                     foreach (var t in same)
                         t.Notify();
                     busy = false;
-                    _ = Catalog.QueueWrite(() => Catalog.Store([track]));
+                    _ = Catalog.QueueWrite(() => Catalog.Store([track], false));
                     w.Close();
                 }
                 catch (IOException ex) when (ex.Message == "File changed") { busy = false; w.Close(); if (MessageBox.Show(this, L("Plik zmienił się. Wczytać aktualne tagi?", "File changed. Reload tags?"), "Fala", MessageBoxButton.YesNo) == MessageBoxResult.Yes) _ = Dispatcher.InvokeAsync(EditTags); }

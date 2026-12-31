@@ -2,9 +2,10 @@ using Microsoft.Data.Sqlite;
 using System.IO;
 namespace Fala;
 
-public record Entry(string Path, string Title, string Artist, string Album, string Genre, bool Star, long Plays, long Last, double Seconds, string AlbumArtist = "", int Disc = 0, int Number = 0, bool Missing = false)
+public record Entry(string Path, string Title, string Artist, string Album, string Genre, bool Star, long Plays, long Last, double Seconds, string AlbumArtist = "", int Disc = 0, int Number = 0, bool Missing = false, Rating? Rating = null)
 {
-    public override string ToString() => $"{(Missing ? "⚠ " : "")}{(Star ? "♥  " : "")}{Artist}   •   {Title}    /    {Album}    {Genre}    ×{Plays}";
+    public override string ToString() => $"{(Missing ? "⚠ " : "")}{(Star ? "♥  " : "")}{Artist}   •   {Title}    /    {Album}    {Genre}    ×{Plays}" +
+        (Rating is { } rating ? (rating.Stars > 0 ? $"   ★{rating.Stars}" : "") + (rating.Labels.Length > 0 ? "   " + string.Join(", ", rating.Labels) : "") : "");
     // Every word must occur in the tags; counters and decorations are not searched.
     public bool Matches(string query)
     {
@@ -16,7 +17,7 @@ public record Entry(string Path, string Title, string Artist, string Album, stri
 public record Day(string Date, string Path, long Plays, double Seconds);
 public record Top(string Name, long Plays, double Seconds);
 public record Stats(long Plays, double Seconds, List<Top> Songs, List<Top> Artists, List<Top> Albums);
-public static class Catalog
+public static partial class Catalog
 {
     static Catalog()
     {
@@ -30,11 +31,13 @@ public static class Catalog
         using var q = c.CreateCommand();
         q.CommandText = "CREATE TABLE IF NOT EXISTS songs(path TEXT PRIMARY KEY COLLATE NOCASE,title TEXT,artist TEXT,album TEXT,genre TEXT,star INTEGER DEFAULT 0,plays INTEGER DEFAULT 0,last INTEGER DEFAULT 0,seconds REAL DEFAULT 0,stamp INTEGER); CREATE TABLE IF NOT EXISTS detail(path TEXT PRIMARY KEY COLLATE NOCASE,bytes INTEGER,band TEXT,disc INTEGER,num INTEGER,missing INTEGER DEFAULT 0);" +
             "CREATE TABLE IF NOT EXISTS days(day TEXT,path TEXT COLLATE NOCASE,plays INTEGER DEFAULT 0,seconds REAL DEFAULT 0,PRIMARY KEY(day,path));" +
-            "CREATE TABLE IF NOT EXISTS hidden(path TEXT PRIMARY KEY COLLATE NOCASE)";
+            "CREATE TABLE IF NOT EXISTS hidden(path TEXT PRIMARY KEY COLLATE NOCASE);" +
+            "CREATE TABLE IF NOT EXISTS sessions(at INTEGER,path TEXT,title TEXT,kind TEXT,seconds REAL);" +
+            "CREATE INDEX IF NOT EXISTS sessions_at ON sessions(at)";
         q.ExecuteNonQuery();
         return c;
     }
-    public static void Store(IEnumerable<Track> songs)
+    public static void Store(IEnumerable<Track> songs, bool unhide = true)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
@@ -52,7 +55,7 @@ public static class Catalog
             q.CommandText = "INSERT INTO songs(path,title,artist,album,genre,stamp) VALUES($p,$t,$a,$b,$g,$s) ON CONFLICT(path) DO UPDATE SET " +
                 (t.Loaded ? "title=$t,artist=$a,album=$b,genre=$g,stamp=$s;" : "stamp=$s;") +
                 "INSERT INTO detail(path,bytes,band,disc,num) VALUES($p,$len,$band,$disc,$num) ON CONFLICT(path) DO UPDATE SET missing=0,bytes=$len" +
-                (t.Loaded ? ",band=$band,disc=$disc,num=$num" : "") + ";DELETE FROM hidden WHERE path=$p";
+                (t.Loaded ? ",band=$band,disc=$disc,num=$num" : "") + ";" + (unhide ? "DELETE FROM hidden WHERE path=$p" : "");
             q.Parameters.Clear();
             q.Parameters.AddWithValue("$len", file.Length);
             q.Parameters.AddWithValue("$band", t.AlbumArtist);
@@ -71,10 +74,18 @@ public static class Catalog
 
     static Task tail = Task.CompletedTask;
     static readonly object gate = new();
-    public static Task QueueWrite(Action work)
+    public static Task QueueWrite(Action work, bool reportFailure = false)
     {
         lock (gate)
-            return tail = tail.ContinueWith(_ => { try { work(); } catch (Exception e) { Preferences.Log(e); } }, TaskScheduler.Default);
+        {
+            var write = tail.ContinueWith(_ => work(), TaskScheduler.Default);
+            tail = write.ContinueWith(t =>
+            {
+                if (t.Exception is { } error)
+                    Preferences.Log(error.GetBaseException());
+            }, TaskScheduler.Default);
+            return reportFailure ? write : tail;
+        }
     }
     public static Task Flush()
     {
@@ -104,6 +115,7 @@ public static class Catalog
             INSERT INTO days SELECT day,$new,plays,seconds FROM days WHERE path=$old AND $old<>$new COLLATE NOCASE
               ON CONFLICT(day,path) DO UPDATE SET plays=plays+excluded.plays,seconds=seconds+excluded.seconds;
             DELETE FROM days WHERE path=$old AND $old<>$new COLLATE NOCASE;
+            UPDATE sessions SET path=$new WHERE path=$old COLLATE NOCASE;
             """;
         q.Parameters.AddWithValue("$old", old);
         q.Parameters.AddWithValue("$new", path);
@@ -155,7 +167,7 @@ public static class Catalog
         {
             if (cancel.IsCancellationRequested)
                 return relinked;
-            Store(batch.Select(f => new Track(f.FullName)));
+            Store(batch.Select(f => new Track(f.FullName)), false);
         }
         using var tx = c.BeginTransaction();
         q.Transaction = tx;
@@ -187,7 +199,7 @@ public static class Catalog
         q.Parameters.AddWithValue("$p", path);
         q.ExecuteNonQuery();
     }
-    public static void Restore(List<Entry> rows, Preferences p, List<Day>? history = null)
+    public static void Restore(List<Entry> rows, Preferences p, List<Day>? history = null, List<string>? hidden = null, List<ListenSession>? sessions = null)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
@@ -222,8 +234,35 @@ public static class Catalog
                 q.ExecuteNonQuery();
             }
         }
-        p.Save();
-        tx.Commit();
+        if (hidden != null)
+        {
+            q.CommandText = "DELETE FROM hidden";
+            q.Parameters.Clear();
+            q.ExecuteNonQuery();
+            q.CommandText = "INSERT OR IGNORE INTO hidden VALUES($path)";
+            var parameter = q.Parameters.Add("$path", SqliteType.Text);
+            foreach (var path in hidden)
+            {
+                parameter.Value = path;
+                q.ExecuteNonQuery();
+            }
+        }
+        if (sessions != null)
+        {
+            q.CommandText = "DELETE FROM sessions";
+            q.Parameters.Clear();
+            q.ExecuteNonQuery();
+            foreach (var session in sessions)
+                InsertSession(q, session);
+        }
+        p.SaveWithCommit(tx.Commit);
+    }
+    internal static string Integrity()
+    {
+        using var c = Open();
+        using var q = c.CreateCommand();
+        q.CommandText = "PRAGMA quick_check";
+        return q.ExecuteScalar()?.ToString() ?? "?";
     }
     public static List<Day> History()
     {
@@ -265,12 +304,20 @@ public static class Catalog
         q.Transaction = tx;
         foreach (var path in paths)
         {
-            q.CommandText = "DELETE FROM songs WHERE path=$p;DELETE FROM detail WHERE path=$p" + (File.Exists(path) ? ";INSERT OR IGNORE INTO hidden VALUES($p)" : "");
+            q.CommandText = "INSERT OR IGNORE INTO hidden VALUES($p)";
             q.Parameters.Clear();
             q.Parameters.AddWithValue("$p", path);
             q.ExecuteNonQuery();
         }
         tx.Commit();
+    }
+    internal static void Unhide(string path)
+    {
+        using var c = Open();
+        using var q = c.CreateCommand();
+        q.CommandText = "DELETE FROM hidden WHERE path=$path";
+        q.Parameters.AddWithValue("$path", path);
+        q.ExecuteNonQuery();
     }
     public static void Unhide()
     {
@@ -284,11 +331,25 @@ public static class Catalog
         .Where(x => !x.Missing && !string.IsNullOrWhiteSpace(x.Title) && !string.IsNullOrWhiteSpace(x.Artist) && !Library.Audio.Contains("." + x.Artist.Trim().ToLowerInvariant()))
         .GroupBy(x => (x.Artist.Trim().ToUpperInvariant(), x.Title.Trim().ToUpperInvariant())).Where(g => g.Count() > 1)
         .OrderBy(g => g.Key).SelectMany(g => g.OrderBy(x => x.Path));
-    public static List<Entry> All()
+    public static List<string> Hidden()
     {
         using var c = Open();
         using var q = c.CreateCommand();
-        q.CommandText = "SELECT path,title,artist,album,genre,star,plays,last,seconds,coalesce(nullif(band,''),artist),coalesce(disc,0),coalesce(num,0),coalesce(missing,0) FROM songs LEFT JOIN detail USING(path)";
+        q.CommandText = "SELECT path FROM hidden";
+        using var r = q.ExecuteReader();
+        var paths = new List<string>();
+        while (r.Read())
+            paths.Add(r.GetString(0));
+        return paths;
+    }
+    public static List<Entry> All() => ReadEntries(false);
+    internal static List<Entry> AllIncludingHidden() => ReadEntries(true);
+    internal static List<Entry> ReadEntries(bool includeHidden)
+    {
+        using var c = Open();
+        using var q = c.CreateCommand();
+        q.CommandText = "SELECT path,title,artist,album,genre,star,plays,last,seconds,coalesce(nullif(band,''),artist),coalesce(disc,0),coalesce(num,0),coalesce(missing,0) FROM songs LEFT JOIN detail USING(path)" +
+            (includeHidden ? "" : " WHERE NOT EXISTS(SELECT 1 FROM hidden h WHERE h.path=songs.path)");
         using var r = q.ExecuteReader();
         var list = new List<Entry>();
         while (r.Read())

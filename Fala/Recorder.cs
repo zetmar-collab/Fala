@@ -12,6 +12,14 @@ internal sealed class RadioRecorder(string root, string station, Action<Exceptio
     string? title;
     long total, checkedAt = -1;
     bool done;
+    public bool HasData
+    {
+        get
+        {
+            lock (gate)
+                return total > 0;
+        }
+    }
     bool Splits => ext is ".mp3" or ".aac";
 
     static string Safe(string name)
@@ -51,17 +59,17 @@ internal sealed class RadioRecorder(string root, string station, Action<Exceptio
                     Finish();
                 if (total + data.Length > limit)
                     throw new IOException($"{limit / 1e9:0.#} GB");
-                if (file == null)
-                {
-                    ext = kind;
-                    Directory.CreateDirectory(Folder);
-                    file = new FileStream(Free(Safe(station) + DateTime.Now.ToString(" yyyy-MM-dd HH-mm-ss")), FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-                }
                 if (checkedAt < 0 || total - checkedAt > 8_000_000)
                 {
                     checkedAt = total;
                     if (!Folder.StartsWith(@"\\") && new DriveInfo(Path.GetPathRoot(Path.GetFullPath(Folder))!).AvailableFreeSpace < reserve)
                         throw new IOException($"< {reserve / 1e9:0.#} GB");
+                }
+                if (file == null)
+                {
+                    ext = kind;
+                    Directory.CreateDirectory(Folder);
+                    file = new FileStream(Free(Safe(station) + DateTime.Now.ToString(" yyyy-MM-dd HH-mm-ss")), FileMode.CreateNew, FileAccess.Write, FileShare.Read);
                 }
                 file.Write(data);
                 total += data.Length;
@@ -139,10 +147,15 @@ public partial class MainWindow
         {
             StopRecording();
             if (!IsTest)
-                Error(L("Nagranie zapisano w ", "Recording saved in ") + running.Folder);
+                Error(running.HasData ? L("Nagranie zapisano w ", "Recording saved in ") + running.Folder :
+                    L("Stacja nie przesłała jeszcze dźwięku.", "The station has not sent any audio yet."));
             return;
         }
-        if (radioCancel == null || selectedRadio is not Station s)
+        StartRecording();
+    }
+    void StartRecording()
+    {
+        if (recorder != null || radioCancel == null || selectedRadio is not Station s)
             return;
         var next = new RadioRecorder(Preferences.Recordings, s.Name, e => Dispatcher.InvokeAsync(() =>
         {

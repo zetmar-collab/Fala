@@ -1,3 +1,11 @@
+# 3.3.0
+
+- **Sterowanie z telefonu** otwiera panel z kodu QR. Logowanie akceptuje spacje i małe litery, ma przycisk **Pokaż kod** i rozróżnia błędny kod od braku odpowiedzi.
+- **Biblioteka** zachowuje historię i ulubione po przywróceniu z kosza. Dodano oceny, etykiety, porównanie duplikatów i rozbudowane reguły playlist.
+- **Audiobooki i podcasty** otrzymały poprawki zapisu postępu i odświeżania RSS. Dodano inteligentne wznawianie, wyłącznik po nagraniu i automatyczne pobieranie.
+- **Radio** ma bufor transmisji, harmonogram nagrań i budzik. Dodano historię odsłuchu i wykresy.
+- **Ustawienia** obejmują automatyczne kopie, synchronizację przez folder, profile urządzeń, wymianę profili korektora, diagnostykę i tryb samochodowy.
+
 # 3.2.0
 
 Nowości

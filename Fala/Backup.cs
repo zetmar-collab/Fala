@@ -6,7 +6,7 @@ using System.Windows.Controls;
 using Microsoft.Win32;
 namespace Fala;
 
-internal record Archive(int Version, string Settings, List<Entry> Songs, List<Day>? History = null)
+internal record Archive(int Version, string Settings, List<Entry> Songs, List<Day>? History = null, List<string>? Hidden = null, List<ListenSession>? Sessions = null)
 {
     static AesGcm Cipher(string password, ReadOnlySpan<byte> salt) => new(Rfc2898DeriveBytes.Pbkdf2(password, salt, 600000, HashAlgorithmName.SHA256, 32), 16);
     public void Export(string path, string password)
@@ -83,16 +83,19 @@ public partial class MainWindow
                     await importing.WaitAsync();
                     importing.Release();
                 }
+                RememberBook();
+                CountTime();
+                CountRadioTime(true);
                 CaptureSession();
-                var settings = JsonSerializer.Serialize(prefs);
+                var settings = BackupSettings();
                 if (restore)
                     Stop();
                 await Catalog.Flush();
                 var target = restore ? Path.Combine(Preferences.Home, "undo-" + Guid.NewGuid() + ".fala") : path;
-                await Task.Run(() => new Archive(1, settings, Catalog.All(), Catalog.History()).Export(target, password));
+                await Catalog.QueueWrite(() => WriteBackup(target, password, settings), true);
                 if (a != null)
                 {
-                    await Task.Run(() => Catalog.Restore(a.Songs, loaded!, a.History));
+                    await Task.Run(() => Catalog.Restore(a.Songs, loaded!, a.History, a.Hidden, a.Sessions));
                     restoredData = true;
                 }
                 busy = false;

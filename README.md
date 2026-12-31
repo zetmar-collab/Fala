@@ -1,8 +1,8 @@
-# Fala 3.2.0 dla Windows x64
+# Fala 3.3.0 dla Windows x64
 
 Odtwarzacz muzyki i radia internetowego z biblioteką SQLite, 10-pasmowym korektorem, płynnymi przejściami i katalogiem Radio Browser. Interfejs po polsku i angielsku, z jasnym i ciemnym motywem.
 
-**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v3.2.0/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v3.2.0/Fala-3.2.0-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v3.2.0/SHA256.txt)
+**[Pobierz Fala.exe](https://github.com/zetmar-collab/Fala/releases/download/v3.3.0/Fala.exe)** · [Instalator MSI](https://github.com/zetmar-collab/Fala/releases/download/v3.3.0/Fala-3.3.0-x64.msi) · [Sumy SHA-256](https://github.com/zetmar-collab/Fala/releases/download/v3.3.0/SHA256.txt)
 
 ![Fala – odtwarzacz i korektor](docs/screenshots/preview.png)
 
@@ -43,6 +43,16 @@ W ustawieniach ⚙ wybierz **Zarejestruj Falę w Windows**, a w systemowym oknie
 - **Biblioteka** sortuje albumy według wykonawcy albumu, płyty i numeru utworu. Gdy w skanowanych folderach wykryje jednoznaczną zgodność rozmiaru i czasu zmiany z brakującym wpisem, przenosi historię. Ten mechanizm nie porównuje zawartości. W filtrze Brakujące użyj Wskaż plik, by poprawić ścieżkę ręcznie.
 - **Kopia danych** w ⚙ obejmuje ustawienia, kolejkę, profile, stacje, zakładki, subskrypcje, listy i dane biblioteki. Nie zawiera plików multimedialnych. Zachowaj hasło do pliku .fala. Przywracaj wyłącznie własne kopie. Przed zastąpieniem danych program tworzy kopię undo w katalogu Fali z tym samym hasłem. Następnie otwórz program ponownie.
 - **Opcjonalne dekodery**. Umieść zaufane ffmpeg.exe i ffprobe.exe obok Fala.exe lub w PATH, a następnie uruchom Falę ponownie. Dodatkowe formaty obejmują Ogg Vorbis, Opus, APE, ALAC, M4B, radio AAC/AAC+, Ogg, Opus i nieszyfrowane HLS z segmentami MPEG-TS. Obsługa zależy od kompilacji FFmpeg. W przypadku ręcznych adresów HLS użyj końcówki .m3u8. Kontenery fMP4 i szyfrowane HLS nie są obsługiwane.
+
+## Nowości w 3.3
+
+- W ustawieniach ⚙ znajdziesz inteligentne wznawianie, wyłącznik po 1, 3 lub 5 nagraniach, pobieranie podcastów, harmonogram radia i budzik. Harmonogramy działają, gdy Fala jest uruchomiona. Bufor radia przechowuje do dwóch minut bieżącej transmisji.
+- Biblioteka ma kosz z indywidualnym przywracaniem, porównanie identycznych plików i parametrów możliwych duplikatów oraz oceny i etykiety. W edytorze tagów możesz uzupełnić puste pola danymi z nazwy pliku, sąsiednich nagrań i okładki z folderu. Przed zapisem sprawdź sugestie w formularzu.
+- W regułach list możesz używać warunków takich jak `artist=Anna & duration<=360 | year>=2020 & bitrate>=192`. `&` łączy warunki w grupie, a `|` rozdziela grupy. Długość podawaj w sekundach, bitrate w kb/s, a `last` oznacza liczbę dni od ostatniego odsłuchu.
+- W menu wyjścia WASAPI można zapisać ustawienia bieżącego urządzenia. Panel **Dźwięk** importuje i eksportuje pasma korektora jako JSON. Historia i wykresy zbierają szczegółowe dane od tej kompilacji, w tym czas słuchania radia.
+- Automatyczną kopię ustawisz w ⚙. Hasło jest chronione przez konto Windows, a Fala sprawdza poprawność nowego archiwum przed rotacją starszych kopii.
+- Sterowanie z telefonu korzysta z lokalnej sieci IPv4 i protokołu HTTP na porcie TCP 49620. Po włączeniu zeskanuj aktualny kod QR aparatem telefonu w tej samej sieci. W panelu wpisz osobny kod dostępu z Fali i wybierz **Połącz**. Przycisk **Pokaż kod** pozwala sprawdzić wpisane znaki. Jeśli aplikacja nadal czeka na połączenie, sprawdź Wi-Fi telefonu i zezwolenie dla uruchomionej Fali w zaporze Windows dla sieci prywatnej. Używaj go w zaufanej sieci. W tym samym menu są tryb samochodowy i diagnostyka.
+- Synchronizacja wymienia postęp, zakładki i zapisane listy przez zaufany folder. Ścieżki pod systemowym folderem **Muzyka** i katalogiem podcastów są dopasowywane do komputera. Pozostałe ścieżki muszą być dostępne pod tym samym adresem. Przy tej samej nazwie listy Fala zachowuje lokalną wersję.
 
 ## Odtwarzanie
 

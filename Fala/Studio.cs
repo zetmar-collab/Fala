@@ -30,6 +30,16 @@ public partial class MainWindow
         name.ToolTip = L("Nazwa profilu", "Profile name");
         bar.Children.Add(name);
         Btn(bar, "\uE74E", L("Zapisz profil", "Save preset"), "EQ", () => { var key = name.Text.Trim(); if (key == "") return; bank[key] = prefs.Profiles[key] = prefs.Gains.ToArray(); presets.ItemsSource = bank.Keys.ToList(); presets.SelectedItem = key; }, true);
+        var exchange = Row(root);
+        Btn(exchange, "", L("Eksportuj profil", "Export preset"), "JSON", ExportPreset);
+        Btn(exchange, "", L("Importuj profil", "Import preset"), "JSON", () =>
+        {
+            if (ImportPreset() is not string key)
+                return;
+            bank[key] = prefs.Profiles[key];
+            presets.ItemsSource = bank.Keys.ToList();
+            presets.SelectedItem = key;
+        });
         var chart = new Canvas { Height = 128, Background = (Brush)Resources["Card"], Margin = new(0, 8, 0, 10) };
         DockPanel.SetDock(chart, Dock.Top);
         root.Children.Add(chart);

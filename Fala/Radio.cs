@@ -119,6 +119,7 @@ public partial class MainWindow
                     retries = 0;
                 var device = output;
                 radioBuffer = null;
+                timeShift = null;
                 Elapsed.Text = "0:00";
                 output = null;
                 mixer = null;
@@ -149,7 +150,8 @@ public partial class MainWindow
         if (ct.IsCancellationRequested)
             return;
         radioBuffer = queue;
-        mixer = new Mixer(queue.ToSampleProvider());
+        timeShift = new RadioTimeShift(queue.ToSampleProvider());
+        mixer = new Mixer(timeShift);
         ApplyEq();
         UpdateVolume();
         var device = output = OpenDevice(mixer);

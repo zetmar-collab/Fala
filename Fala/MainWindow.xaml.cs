@@ -95,6 +95,7 @@ public partial class MainWindow : Window
                 Elapsed.ToolTip = null;
             TickShell();
             TickLibrary();
+            CountRadioTime();
             PollDevice();
             if (!IsTest && DateTime.UtcNow >= nextSave)
                 AutoSave();
@@ -118,7 +119,7 @@ public partial class MainWindow : Window
         Drop += async (_, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] files) await Import(files); };
         PreviewKeyDown += Keys;
         Loaded += async (_, _) => { var args = Environment.GetCommandLineArgs().Skip(1).ToArray(); if (!IsTest) { if (prefs.Updates) CheckUpdates(true); if (args.Length > 0) OpenFiles(args); else await ResumeSession(); } };
-        Closing += (_, _) => { closed = true; timer.Stop(); CloseShell(); Release(); scanStop.Cancel(); watch.Dispose(); Catalog.Flush().Wait(TimeSpan.FromSeconds(5)); unbind?.Invoke(); try { prefs.EqualizerEnabled = !bypass; if (!restoredData) prefs.Save(); } catch (Exception ex) { Error(ex.Message); } };
+        Closing += FinishClosing;
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         SizeChanged += (_, _) => Compact(ActualHeight < 745);
@@ -132,6 +133,48 @@ public partial class MainWindow : Window
     }
     double? seekTarget;
     DateTime seekAt;
+    bool closeReady;
+    async void FinishClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (closeReady)
+            return;
+        e.Cancel = true;
+        if (closed)
+            return;
+        closed = true;
+        IsEnabled = false;
+        timer.Stop();
+        extrasStop.Cancel();
+        StopPhoneRemote();
+        try
+        {
+            CloseShell();
+            Release();
+            scanStop.Cancel();
+            watch.Dispose();
+            unbind?.Invoke();
+            if (!restoredData)
+            {
+                try
+                {
+                    prefs.Save();
+                }
+                catch (Exception ex) { Error(ex.Message); }
+            }
+            await importing.WaitAsync();
+            importing.Release();
+            await Catalog.Flush();
+            if (!restoredData)
+                prefs.SaveIfChanged();
+        }
+        catch (Exception ex) { Error(ex.Message); }
+        finally
+        {
+            closeReady = true;
+            _ = Dispatcher.InvokeAsync(Close);
+        }
+    }
+
     bool seeking;
     // FFmpeg starts again after every jump, so wait until the slider stops moving.
     async void ApplySeek(double target)
@@ -261,7 +304,7 @@ public partial class MainWindow : Window
     {
         prefs.Volume = (int)Math.Round(Volume.Value);
         if (mixer != null)
-            mixer.Volume = (float)(prefs.Volume / 100d * sleepGain);
+            mixer.Volume = (float)(prefs.Volume / 100d * sleepGain * alarmGain);
         Percent.Text = prefs.Volume + "%";
         Glyph(mute, prefs.Volume == 0 ? "\uE74F" : "\uE767");
     }

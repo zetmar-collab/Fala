@@ -10,6 +10,7 @@ internal static class External
     static string? Locate(string name) => new[] { AppContext.BaseDirectory }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')).Where(Path.IsPathFullyQualified).Select(x => Path.Combine(x, name + ".exe")).FirstOrDefault(File.Exists);
     static readonly string? ff = Locate("ffmpeg"), probe = Locate("ffprobe");
     public static bool Available => ff != null;
+    internal static bool ProbeAvailable => probe != null;
     public static string Codec(string url) => Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant() switch { ".m3u8" => "HLS", ".aac" or ".aacp" => "AAC", ".opus" => "OPUS", ".ogg" => "OGG", _ => "MP3" };
     static Process Run(string? exe, bool pipe, params string[] args)
     {

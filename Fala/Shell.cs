@@ -188,6 +188,8 @@ public partial class MainWindow
     }
     void SetTimer(int minutes, bool fade)
     {
+        sleepItems = 0;
+        PrepareNext();
         sleepAt = minutes == 0 ? null : DateTime.Now.AddMinutes(minutes);
         fadeMinutes = fade ? 1 : 0;
         sleepGain = 1;
@@ -197,6 +199,7 @@ public partial class MainWindow
     {
         UpdateMini();
         PushMedia();
+        TickExtras();
         if (sleepAt is not DateTime end)
             return;
         var left = (end - DateTime.Now).TotalSeconds;
@@ -231,10 +234,18 @@ public partial class MainWindow
         Option(menu, L("Minimalizuj do zasobnika", "Minimize to tray"), () => prefs.Tray = !prefs.Tray, prefs.Tray);
         Option(menu, L("Przywracaj kolejkę", "Restore queue"), () => prefs.Restore = !prefs.Restore, prefs.Restore);
         Option(menu, L("Automatycznie wznawiaj muzykę", "Auto-resume playback"), () => prefs.AutoResume = !prefs.AutoResume, prefs.AutoResume);
+        ExtrasMenu(menu);
         var timerMenu = new MenuItem { Header = L("Wyłącznik czasowy", "Sleep timer") };
         menu.Items.Add(timerMenu);
         Option(timerMenu, L("Wyłącz", "Off"), () => { SetTimer(0, false); Title = "Fala"; });
         Option(timerMenu, L("Wyciszaj przez ostatnią minutę", "Fade out in last minute"), () => prefs.Fade = !prefs.Fade, prefs.Fade);
+        foreach (int count in new[] { 1, 3, 5 })
+            Option(timerMenu, L("Zatrzymaj po nagraniach: ", "Stop after items: ") + count, () =>
+            {
+                SetTimer(0, false);
+                sleepItems = count;
+                PrepareNext();
+            });
         foreach (int minutes in new[] { 15, 30, 45, 60 })
             Option(timerMenu, minutes + " min", () => SetTimer(minutes, prefs.Fade));
     }

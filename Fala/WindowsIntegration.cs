@@ -32,7 +32,7 @@ public class BookInfo
     }
 }
 
-public class Preferences
+public partial class Preferences
 {
     public static string Home { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fala");
     static string FileName => Path.Combine(Home, "settings.json");
@@ -150,28 +150,39 @@ public class Preferences
         Positions.GetValueOrDefault(EpisodeInfo.PathFor(url)) > 0 ? EpisodeState.Started : EpisodeState.New;
     public void MarkEpisode(Episode episode, string feed, bool finished)
     {
-        Remember(episode, feed).Finished = finished;
+        var info = Remember(episode, feed);
+        info.Finished = finished;
+        info.FinishedAt = finished ? DateTime.UtcNow : null;
         Positions.Remove(EpisodeInfo.PathFor(episode.Url));
+        PositionDates.Remove(EpisodeInfo.PathFor(episode.Url));
     }
     public void FinishEpisode(string path)
     {
         foreach (var (url, info) in Episodes)
             if (SamePath(EpisodeInfo.PathFor(url), path))
+            {
                 info.Finished = true;
+                info.FinishedAt = DateTime.UtcNow;
+            }
     }
     public void RemoveBook(BookInfo book)
     {
+        var owned = Positions.Keys.Where(path => BookOf(path) == book).ToArray();
         Shelf.Remove(book);
         BookFiles.Remove(book.Folder);
         if (SamePath(LastBookFolder ?? "", book.Folder))
             LastBookFolder = "";
-        foreach (var path in Positions.Keys.Where(x => Under(x, book.Folder)).ToArray())
+        foreach (var path in owned)
+        {
             Positions.Remove(path);
+            PositionDates.Remove(path);
+        }
     }
     public static string Recordings { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Fala");
     public void MovePath(string old, string path)
     {
         bool Same(string? x) => string.Equals(x, old, StringComparison.OrdinalIgnoreCase);
+        Paths = Paths.Select(x => Same(x) ? path : x).ToArray();
         foreach (var key in Lists.Keys.ToArray())
             Lists[key] = Lists[key].Select(x => Same(x) ? path : x).ToArray();
         foreach (var key in BookFiles.Where(x => Same(x.Value)).Select(x => x.Key).ToArray())
@@ -183,6 +194,8 @@ public class Preferences
         }
         Rename(Marks);
         Rename(Positions);
+        Rename(PositionDates);
+        Rename(Ratings);
         if (BookItems.Remove(old))
             BookItems.Add(path);
     }
@@ -204,7 +217,8 @@ public class Preferences
 
     static bool Valid(float[]? g) => g is { Length: 10 } && g.All(x => Math.Abs(x) <= 12);
     static bool recovered;
-    public static Preferences Parse(string json)
+    public static Preferences Parse(string json) => Parse(json, null);
+    static Preferences Parse(string json, Preferences? fallback)
     {
         var node = JsonNode.Parse(json) as JsonObject ?? throw new JsonException();
         foreach (var name in PrivateFields)
@@ -214,7 +228,15 @@ public class Preferences
                 {
                     node[name] = JsonNode.Parse(ProtectedData.Unprotect(Convert.FromBase64String(encrypted[6..]), null, DataProtectionScope.CurrentUser));
                 }
-                catch (Exception e) { Log(e); node.Remove(name); }
+                catch (Exception e)
+                {
+                    Log(e);
+                    recovered = true;
+                    if (fallback == null)
+                        node.Remove(name);
+                    else
+                        node[name] = JsonSerializer.SerializeToNode(typeof(Preferences).GetProperty(name)!.GetValue(fallback));
+                }
             }
         using var doc = JsonDocument.Parse(node.ToJsonString());
         if (doc.RootElement.ValueKind != JsonValueKind.Object)
@@ -271,18 +293,23 @@ public class Preferences
     public static Preferences Load()
     {
         recovered = false;
-        foreach (var path in new[] { FileName, FileName + ".bak" })
+        Preferences? fallback = null;
+        try
         {
-            try
-            {
-                if (File.Exists(path))
-                    return Parse(File.ReadAllText(path));
-            }
-            catch (Exception e) { Log(e); recovered = true; }
+            if (File.Exists(FileName + ".bak"))
+                fallback = Parse(File.ReadAllText(FileName + ".bak"));
         }
-        return new();
+        catch (Exception e) { Log(e); }
+        recovered = false;
+        try
+        {
+            if (File.Exists(FileName))
+                return Parse(File.ReadAllText(FileName), fallback);
+        }
+        catch (Exception e) { Log(e); recovered = true; }
+        return fallback ?? new();
     }
-    static readonly string[] PrivateFields = ["Stations", "Recent", "Feeds", "FeedTitles", "Episodes", "Air"];
+    static readonly string[] PrivateFields = ["Stations", "Recent", "Feeds", "FeedTitles", "Episodes", "Air", "AutoBackupPassword"];
     string saved = "";
     public bool SaveIfChanged()
     {
@@ -291,6 +318,28 @@ public class Preferences
         Save();
         return true;
     }
+    internal void SaveWithCommit(Action commit)
+    {
+        var previous = File.Exists(FileName) ? File.ReadAllBytes(FileName) : null;
+        Save();
+        try
+        {
+            commit();
+        }
+        catch
+        {
+            if (previous == null)
+                File.Delete(FileName);
+            else
+            {
+                var rollback = FileName + ".rollback-" + Guid.NewGuid();
+                File.WriteAllBytes(rollback, previous);
+                File.Move(rollback, FileName, true);
+            }
+            throw;
+        }
+    }
+
     public void Save()
     {
         Directory.CreateDirectory(Home);

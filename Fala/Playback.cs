@@ -11,9 +11,9 @@ public partial class MainWindow
         if (engine == null || current == null)
             return;
         int i = tracks.IndexOf(current);
-        var target = !BookMode && !shuffle && prefs.Continuous && i >= 0 && tracks.Count > 0 && (i + 1 < tracks.Count || repeat) ? tracks[(i + 1) % tracks.Count] : null;
+        var target = sleepItems > 0 ? null : !BookMode && !shuffle && prefs.Continuous && i >= 0 && tracks.Count > 0 && (i + 1 < tracks.Count || repeat) ? tracks[(i + 1) % tracks.Count] : null;
         // One repeated track is prepared like any other, so it loops without a gap.
-        if (repeatOne && i >= 0 && !BookMode && prefs.Continuous)
+        if (sleepItems == 0 && repeatOne && i >= 0 && !BookMode && prefs.Continuous)
             target = current;
         if (target != null && prefs.IsBook(target.Location))
             target = null;
@@ -66,8 +66,10 @@ public partial class MainWindow
     void Release()
     {
         RememberBook();
+        CountRadioTime(true);
         seekTarget = null;
         radioBuffer = null;
+        timeShift = null;
         recorder?.Dispose();
         recorder = null;
         var cancel = radioCancel;
@@ -107,7 +109,7 @@ public partial class MainWindow
         Release();
         var gen = plan;
         pendingPlay = playNow;
-        pendingSeek = position < 0 && prefs.IsBook(t.Location) ? prefs.Positions.GetValueOrDefault(t.Location) : Math.Max(0, position);
+        pendingSeek = position < 0 && prefs.IsBook(t.Location) ? ResumePosition(t.Location) : Math.Max(0, position);
         try
         {
             current = t;
@@ -144,8 +146,10 @@ public partial class MainWindow
                     Step(1, true);
                 }
             });
+            syncing = true;
             Seek.Maximum = reader.TotalTime.TotalSeconds;
             Seek.Value = 0;
+            syncing = false;
             Elapsed.Text = "0:00";
             Total.Text = Track.Time(Seek.Maximum);
             if (position > 0)
@@ -227,7 +231,7 @@ public partial class MainWindow
             catch (Exception e) { RecoverDevice(e); }
         }
     }
-    void Step(int delta, bool auto = false)
+    async void Step(int delta, bool auto = false)
     {
         if (selectedRadio is Station st)
         {
@@ -242,23 +246,37 @@ public partial class MainWindow
             return;
         if (auto && current != null && Preferences.Under(current.Location, Preferences.PodcastFolder))
             prefs.FinishEpisode(current.Location);
-        if (auto && repeatOne && current != null)
+        bool sleep = auto && sleepItems > 0 && --sleepItems == 0;
+        if (auto && repeatOne && !sleep && current != null)
         {
             Start(current, true, 0);
             return;
         }
         var next = history.Next(tracks, current, delta, shuffle, repeat, auto);
-        if (next == null)
+        if (next == null || sleep)
         {
             var finished = current?.Location;
             Stop();
             if (auto && finished != null && prefs.BookOf(finished) is BookInfo book)
             {
-                prefs.BookFiles.Remove(book.Folder);
-                prefs.Positions[finished] = 0;
-                book.Finished = true;
+                int stoppedAt = plan;
+                try
+                {
+                    var last = await Task.Run(() => Library.Expand(book.Folder, sorted: false)
+                        .OrderBy(path => path, Library.Natural).ThenBy(path => path, StringComparer.Ordinal).LastOrDefault());
+                    if (stoppedAt == plan && !closed && prefs.Shelf.Contains(book) &&
+                        string.Equals(last, finished, StringComparison.OrdinalIgnoreCase))
+                    {
+                        prefs.BookFiles.Remove(book.Folder);
+                        prefs.Positions[finished] = 0;
+                        book.Finished = true;
+                        Changed();
+                    }
+                }
+                catch (Exception ex) { Preferences.Log(ex); }
             }
-            Queue.SelectedIndex = 0;
+            if (current == null && station == null)
+                Queue.SelectedIndex = 0;
             return;
         }
         Start(next);

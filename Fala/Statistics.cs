@@ -13,6 +13,7 @@ public partial class MainWindow
         bar.Children.Add(period);
         var total = new TextBlock { FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new(16, 0, 0, 0) };
         bar.Children.Add(total);
+        Btn(Row(root), "", L("Wykresy i porównania", "Charts and comparison"), "", ListeningCharts);
         var note = new TextBlock { Text = L("Miesiąc i rok liczą się od wersji 3.2. Radio nie jest wliczane.", "Month and year are counted since version 3.2. Radio is not included.") };
         Row(root, Dock.Bottom).Children.Add(note);
         var tabs = new TabControl { Background = Background, BorderThickness = new(0) };

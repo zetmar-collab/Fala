@@ -16,6 +16,11 @@ public sealed class Track(string path) : System.ComponentModel.INotifyPropertyCh
         PropertyChanged?.Invoke(this, new(nameof(Title)));
     }
     public string Location => path;
+    internal void Relocate(string location)
+    {
+        path = location;
+        Notify();
+    }
     // Titles from podcast feeds, used when a downloaded file has no tags of its own.
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Title, string Artist)> Names = new(StringComparer.OrdinalIgnoreCase);
     public bool Attempted

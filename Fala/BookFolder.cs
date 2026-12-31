@@ -16,17 +16,35 @@ public partial class MainWindow
     }
 
     bool BookMode => current != null && prefs.IsBook(current.Location);
+    double ResumePosition(string path)
+    {
+        double seconds = prefs.Positions.GetValueOrDefault(path);
+        if (!prefs.SmartResume || !prefs.PositionDates.TryGetValue(path, out var saved))
+            return seconds;
+        var gap = DateTime.UtcNow - saved;
+        return Math.Max(0, seconds - (gap.TotalDays >= 1 ? 15 : gap.TotalMinutes >= 10 ? 5 : 0));
+    }
     void RememberBook()
     {
         if (!BookMode || current == null || reader == null)
             return;
-        prefs.Positions[current.Location] = Seek.Maximum - Seek.Value < 1 ? 0 : Seek.Value;
+        var path = current.Location;
+        double position = seekTarget ?? reader.CurrentTime.TotalSeconds;
+        position = reader.TotalTime.TotalSeconds - position < 1 ? 0 : position;
+        if (prefs.Positions.GetValueOrDefault(path) != position)
+        {
+            prefs.Positions[path] = position;
+            prefs.PositionDates[path] = DateTime.UtcNow;
+        }
         if (prefs.BookOf(current.Location) is not BookInfo book)
             return;
         prefs.BookFiles[book.Folder] = current.Location;
         var chapters = tracks.Where(x => Preferences.Under(x.Location, book.Folder)).ToList();
-        book.Chapters = chapters.Count;
-        book.Chapter = chapters.IndexOf(current) + 1;
+        if (chapters.Count >= book.Chapters)
+        {
+            book.Chapters = chapters.Count;
+            book.Chapter = chapters.IndexOf(current) + 1;
+        }
     }
 
     internal async Task PlayBook(string folder, Track[] chapters, double speed)
@@ -43,6 +61,7 @@ public partial class MainWindow
                 Folder = folder
             });
         book.Speed = Math.Clamp(speed, .5, 3);
+        book.Chapters = chapters.Length;
         book.Opened = DateTime.UtcNow;
         book.Finished = false;
         shuffle = repeat = repeatOne = false;

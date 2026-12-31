@@ -3,9 +3,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 namespace Fala;
 
-public record Rule(string Genre, bool Favorite, bool Unplayed)
+public record Rule(string Genre, bool Favorite, bool Unplayed, string Expression = "")
 {
-    public bool Includes(Entry e) => !e.Missing && (!Favorite || e.Star) && (!Unplayed || e.Plays == 0) && e.Genre.Contains(Genre ?? "", StringComparison.CurrentCultureIgnoreCase);
+    public bool Includes(Entry e) => !e.Missing && (!Favorite || e.Star) && (!Unplayed || e.Plays == 0) && e.Genre.Contains(Genre ?? "", StringComparison.CurrentCultureIgnoreCase) && SmartRule.Matches(e, Expression);
 }
 public partial class MainWindow
 {
@@ -112,7 +112,7 @@ public partial class MainWindow
                 return;
             try
             {
-                var paths = prefs.Rules.TryGetValue(key, out var rule) ? (await Task.Run(Catalog.All)).Where(rule.Includes).Select(x => x.Path).ToArray() : prefs.Lists[key];
+                var paths = prefs.Rules.TryGetValue(key, out var rule) ? await Task.Run(() => Catalog.All().Where(rule.Includes).Select(x => x.Path).ToArray()) : prefs.Lists[key];
                 if (paths.Length == 0)
                 {
                     Error(L("Lista jest pusta.", "Empty playlist."));
@@ -150,6 +150,22 @@ public partial class MainWindow
             check.Margin = new(8);
             rules.Children.Add(check);
         }
+        var advanced = Row(root, Dock.Bottom);
+        var expression = Input();
+        expression.Width = 380;
+        expression.ToolTip = "artist=Anna & year>=2000 | last<=30 & duration<=360 & bitrate>=192";
+        advanced.Children.Add(new Label { Content = L("Warunki", "Conditions"), Foreground = Foreground });
+        advanced.Children.Add(expression);
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedItem is string key && prefs.Rules.TryGetValue(key, out var savedRule))
+            {
+                genre.Text = savedRule.Genre;
+                star.IsChecked = savedRule.Favorite;
+                fresh.IsChecked = savedRule.Unplayed;
+                expression.Text = savedRule.Expression;
+            }
+        };
         var bar = Row(root, Dock.Bottom);
         bar.Children.Add(new Label { Content = L("Nazwa listy", "List name"), Foreground = Foreground });
         var name = Input();
@@ -161,10 +177,15 @@ public partial class MainWindow
                 return;
             if ((prefs.Lists.ContainsKey(key) || prefs.Rules.ContainsKey(key)) && MessageBox.Show(w, L("Nadpisać?", "Overwrite?"), key, MessageBoxButton.YesNo) != MessageBoxResult.Yes)
                 return;
+            if (smart && !SmartRule.Valid(expression.Text))
+            {
+                Error(L("Sprawdź warunki listy. Przykład w podpowiedzi pola.", "Check the playlist conditions. See the field tooltip for an example."));
+                return;
+            }
             prefs.Lists.Remove(key);
             prefs.Rules.Remove(key);
             if (smart)
-                prefs.Rules[key] = new(genre.Text.Trim(), star.IsChecked == true, fresh.IsChecked == true);
+                prefs.Rules[key] = new(genre.Text.Trim(), star.IsChecked == true, fresh.IsChecked == true, expression.Text.Trim());
             else
                 prefs.Lists[key] = tracks.Select(x => x.Location).ToArray();
             Refresh();
